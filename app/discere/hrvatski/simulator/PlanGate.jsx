@@ -3,6 +3,7 @@
 import { useAuth } from '@/lib/hooks/useAuth'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect } from 'react'
+import { isDevBypass as matchesDevBypass } from '@/lib/auth/devBypass'
 
 /**
  * Client-side plan gate — defense in depth uz proxy (/discere traži prijavu).
@@ -22,7 +23,7 @@ export default function PlanGate({ children, allowFree = true }) {
   const pathname = usePathname()
 
   // Dev bypass — owner account zaobilazi plan check
-  const isDevBypass = user?.email === process.env.NEXT_PUBLIC_DEV_BYPASS_EMAIL
+  const isDevBypass = matchesDevBypass(user?.email)
 
   useEffect(() => {
     if (loading) return
