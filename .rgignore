@@ -1,0 +1,8 @@
+# Pretraživanje preskače velik sadržaj i stare kopije.
+# Za rad na sadržaju: rg --no-ignore <uzorak> <putanja>
+/lib/engleski-simulator/exams.js
+/app/discere/*/simulator/data/
+/public/sim/nerdamer.js
+/public/sim/vendor/
+/public/engleski-simulator/exam-context.json
+*.svg
