@@ -265,6 +265,17 @@ Ključ u toj datoteci nikad nije zatečeno stanje nego kvar generatora (grupa A6
 Implementacija: `scanPublicExamPayloads` u `scripts/security/exam-secret-scan.mjs`; CLI i
 `runScan` pada na svaki pogodak.
 
+#### Iznimka (2026-12-25): kvizovi u nastavnoj skripti iz Povijesti
+
+Kviz u nastavnoj skripti odmah pokazuje točan odgovor i obrazloženje, pa rješenja stižu u
+preglednik. Zadatci su autorski i nisu preuzeti iz provedenih ispita ni iz simulatora, dakle
+ne otkrivaju ispitni ključ. Isti obrazac već postoji u skriptama iz Matematike, Kemije i
+Engleskoga jezika.
+
+Dopušten je porast samo za pet datoteka `app/skripte/data/pov/modules/01` – `05`, ukupno
+290 pogodaka. Ostali unosi i popis ključeva nisu mijenjani. Pravilo iz ovog odjeljka i
+dalje vrijedi za ispite i simulatore, a novi predmet u skriptama traži novo odobrenje.
+
 ### 7. Regeneracijski lanci
 
 Ako predmet ima regeneracijski lanac (`colocate-svg.mjs`, `build-engine.mjs`, sociološki
