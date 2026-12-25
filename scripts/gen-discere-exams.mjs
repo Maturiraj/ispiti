@@ -181,7 +181,10 @@ function buildTopics(subjectId, summaryExams) {
   const topics = [...topicCounts.entries()]
     .sort((a, b) => a[0].localeCompare(b[0], 'hr'))
     .map(([code, count]) => ({ code, label: code.charAt(0).toLocaleUpperCase('hr-HR') + code.slice(1), count }))
-  return { subject: subjectId, topics }
+  const out = { subject: subjectId, topics }
+  // Taksonomiju uređuje autor; generator samo zadržava poveznicu na nju.
+  if (existsSync(path.join(CANONICAL_ROOT, subjectId, 'taxonomy.json'))) out.taxonomy = 'taxonomy.json'
+  return out
 }
 
 /** Jedini oblik zapisa generiranih datoteka — isti niz mora dati i drift provjera. */
