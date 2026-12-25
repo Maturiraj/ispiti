@@ -24,6 +24,7 @@ import { ResultsView } from './SimResults';
 import { ExampleModal, PauseOverlay, ReviewSheet, KbdHelp, WarmupModal, ExitModal } from './SimOverlays';
 import { useSimReading, useSimGestures, useSimFeedback } from './useSimUx';
 import { useSimKeyboard } from './useSimKeyboard';
+import { createWorkspaceStore } from './workspace-store';
 const{createElement:e,useState}=React;
 export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,onPracticeErrors,onPracticeSimilar,onStats,onFilter,onHome,resume,onPatchResult}){
   const QSX=exam.qs;
@@ -45,7 +46,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
   const[spSeen,setSpSeen]=useState(()=>{try{return !!localStorage.getItem(__rk("mat_sp_seen"));}catch(e){return true;}});
   React.useEffect(()=>{ if(scratchOpen&&!spSeen){ try{localStorage.setItem(__rk("mat_sp_seen"),"1");}catch(e){} setSpSeen(true); } },[scratchOpen]);
   React.useEffect(()=>{ document.body.classList.toggle("sp-docked", scratchOpen); return ()=>document.body.classList.remove("sp-docked"); },[scratchOpen]);
-  const workspaceRef=React.useRef({});
+  const[workspace]=useState(createWorkspaceStore);
   const[toolsOpen,setToolsOpen]=useState(false);
   const[navMore,setNavMore]=useState(false);
   const[vizOpen,setVizOpen]=useState(null);
@@ -137,7 +138,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     showNav&&e(SimNavSheet,{QSX,sections,cur,answers,flag,rev,done,examMode,hideSolved,setHideSolved,navTopicFilter,setNavTopicFilter,goTo,onClose:()=>setShowNav(false)}),
     showKbd&&e(KbdHelp,{onClose:()=>setShowKbd(false)}),
     // FORMULA MODAL
-    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspaceRef.current,figure:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
+    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspace,figure:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
     showFormulas&&e(FormulaModal,{onClose:()=>setShowFormulas(false),razina:exam&&exam.razina}),
 
     // NAV
@@ -164,7 +165,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
         flag,setFlag,notes,setNotes,conf,setConf,elim,setElim,fbAnim,
         hints,setHints,formulaPeek,setFormulaPeek,helpOpen,setHelpOpen,showSolvedExample,
         selfExpl,setSelfExpl,errorTags,setErrorTags,onPracticeSimilar,
-        scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspaceRef,setSpAsk,
+        scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspace,setSpAsk,
         speaking,speakQ,readMode,setReadMode,hlMode,setHlMode,renderHL,fontScale,setFontScale,
         isBookmarked,toggleBookmark,setZoomFig,setVizOpen,_ghost,_weakByTopic}),
 

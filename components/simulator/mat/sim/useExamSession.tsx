@@ -26,6 +26,8 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   const[done,setDone]=useState(false);
   const[paused,setPaused]=useState(false);
   const[qTimes,setQTimes]=useState(()=>resume?.qTimes||{});
+  // Predaja cita ref: setQTimes u istom pozivu jos nije vidljiv u stanju.
+  const qTimesRef=useRef(qTimes);
   const[shownAnswers,setShownAnswers]=useState({});
   const[timerAlert,setTimerAlert]=useState(null);
   const[flashRed,setFlashRed]=useState(false);
@@ -77,7 +79,8 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   function recordTime(fromIdx){
     const elapsed=Math.round((Date.now()-qStart.current)/1000);
     const qid=QSX[fromIdx].id;
-    setQTimes(t=>({...t,[qid]:(t[qid]||0)+elapsed}));
+    qTimesRef.current={...qTimesRef.current,[qid]:(qTimesRef.current[qid]||0)+elapsed};
+    setQTimes(qTimesRef.current);
     qStart.current=Date.now();
   }
   function goTo(i){recordTime(cur);setCur(i);setVisited(v=>({...v,[i]:true}));if(!practice)setShownAnswers({});qStart.current=Date.now();setQElapsed(0);}
@@ -119,7 +122,7 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
         razina:exam.razina||"B",
         pct:pct2,grade:g2,cor:cor2,
         total:autoQ2.length,
-        answers,qTimes,
+        answers,qTimes:qTimesRef.current,
         examMode:!!examMode,
         topic_breakdown,
         errorTags

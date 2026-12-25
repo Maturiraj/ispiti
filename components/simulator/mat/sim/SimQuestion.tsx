@@ -17,14 +17,27 @@ import { resolveViz } from '../viz/interactive';
 import { ErrorTagger, SelfExplain, StuckHelper } from '../tools/hints';
 import { AnswerHelper, FeedbackBox, QToolbar } from '../tools/question';
 import { TYPE_ICON, topicColor, CalcQuestionM, TOPIC_FREQ } from './helpers';
+import { hasWorkspaceWork } from './workspace-store';
 const{createElement:e,Fragment}=React;
+// Pretplata na store: gumb se osvjezi cim korisnik spremi skicu ili racun.
+function WorkspaceLauncher({store,wsKey,onOpen,examMode}){
+  const subscribe=React.useCallback(cb=>store.subscribe(wsKey,cb),[store,wsKey]);
+  const _hw=React.useSyncExternalStore(subscribe,()=>hasWorkspaceWork(store.get(wsKey)),()=>false);
+  return e("button",{onClick:onOpen,style:{marginTop:12,display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",background:_hw?"var(--blue-d)":"var(--s2)",border:"1px solid "+(_hw?"var(--blue-b)":"var(--bdr)"),borderRadius:"var(--r)",padding:"10px 13px",cursor:"pointer",fontFamily:"var(--fb)",transition:"all .15s"}},
+    e("span",{style:{fontSize:18,flexShrink:0}},"✏️"),
+    e("div",{style:{flex:1,minWidth:0}},
+      e("div",{style:{fontSize:13,fontWeight:700,color:_hw?"var(--blue-b)":"var(--text)"}},_hw?"Nastavi svoj rad":"Radni prostor"),
+      e("div",{style:{fontSize:11,color:"var(--muted)",marginTop:1}},_hw?"imaš skicu ili račun za ovo pitanje":(examMode?"skica · kalkulator":"skica · kalkulator · asistent"))),
+    _hw&&e("span",{style:{width:8,height:8,borderRadius:99,background:"var(--green)",flexShrink:0}}),
+    e("span",{style:{color:"var(--muted)",fontSize:16,flexShrink:0}},"›"));
+}
 
 // Unos odgovora ovisi samo o tipu zadatka: MC dobiva opcije (s precrtavanjem i
 // launcherom radnog prostora), ostali tipovi idu kroz CalcQuestionM. Uvjeti su
 // medusobno iskljucivi, pa se u karticu i dalje renderira tocno jedan blok.
 export function AnswerInput({
   q,a,correct,isRev,done,practice,examMode,elim,setElim,fbAnim,
-  setAnswers,setShownAnswers,workspaceRef,setScratchOpen,onAnswerCb,setVizOpen
+  setAnswers,setShownAnswers,workspace,setScratchOpen,onAnswerCb,setVizOpen
 }){
   return e(Fragment,null,
           // === OPCIJE ZA MC ===
@@ -57,15 +70,7 @@ export function AnswerInput({
               })
             ),
             // Radni prostor launcher (otvara pun overlay; pamti rad po pitanju)
-            (()=>{ const _ws=workspaceRef.current&&workspaceRef.current[q.id]; const _hw=!!(_ws&&((_ws.strokes&&_ws.strokes.length)||(_ws.calcHist&&_ws.calcHist.length)||(_ws.solveInput&&(""+_ws.solveInput).trim())||(_ws.funcs&&_ws.funcs.length)||_ws.figOn));
-              return e("button",{onClick:()=>setScratchOpen(true),style:{marginTop:12,display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",background:_hw?"var(--blue-d)":"var(--s2)",border:"1px solid "+(_hw?"var(--blue-b)":"var(--bdr)"),borderRadius:"var(--r)",padding:"10px 13px",cursor:"pointer",fontFamily:"var(--fb)",transition:"all .15s"}},
-                e("span",{style:{fontSize:18,flexShrink:0}},"\u270f\ufe0f"),
-                e("div",{style:{flex:1,minWidth:0}},
-                  e("div",{style:{fontSize:13,fontWeight:700,color:_hw?"var(--blue-b)":"var(--text)"}}, _hw?"Nastavi svoj rad":"Radni prostor"),
-                  e("div",{style:{fontSize:11,color:"var(--muted)",marginTop:1}}, _hw?"ima\u0161 skicu ili ra\u010dun za ovo pitanje":(examMode?"skica \u00b7 kalkulator":"skica \u00b7 kalkulator \u00b7 asistent"))),
-                _hw&&e("span",{style:{width:8,height:8,borderRadius:99,background:"var(--green)",flexShrink:0}}),
-                e("span",{style:{color:"var(--muted)",fontSize:16,flexShrink:0}},"\u203a")
-              ); })()
+            e(WorkspaceLauncher,{store:workspace,wsKey:q.id,onOpen:()=>setScratchOpen(true),examMode})
           ),
 
           // === ZADATCI S POSTUPKOM (num / calc / sa / proof) ===
@@ -90,7 +95,7 @@ export function QuestionPanel({
   flag,setFlag,notes,setNotes,conf,setConf,elim,setElim,fbAnim,
   hints,setHints,formulaPeek,setFormulaPeek,helpOpen,setHelpOpen,showSolvedExample,
   selfExpl,setSelfExpl,errorTags,setErrorTags,onPracticeSimilar,
-  scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspaceRef,setSpAsk,
+  scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspace,setSpAsk,
   speaking,speakQ,readMode,setReadMode,hlMode,setHlMode,renderHL,fontScale,setFontScale,
   isBookmarked,toggleBookmark,setZoomFig,setVizOpen,_ghost,_weakByTopic
 }){
@@ -225,7 +230,7 @@ export function QuestionPanel({
           // Sim 3/4: unos odgovora po tipu pitanja zivi u AnswerInput (MC opcije,
           // radni prostor uz MC i zadaci s postupkom).
           e(AnswerInput,{q,a,correct,isRev,done,practice,examMode,elim,setElim,fbAnim,
-            setAnswers,setShownAnswers,workspaceRef,setScratchOpen,onAnswerCb,setVizOpen}),
+            setAnswers,setShownAnswers,workspace,setScratchOpen,onAnswerCb,setVizOpen}),
 
           // AI profesor — direktan ulaz (prefill pitanja + Asistent tab)
           !examMode&&(()=>{ var _qt=[q.q,q.text,q.question,q.context,q.prompt,q.stem].filter(Boolean).join(" ").replace(/\s+/g," ").trim();
