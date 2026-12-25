@@ -4426,7 +4426,7 @@ Napiši kratko obrazloženje (2-4 rečenice) na hrvatskom koje objašnjava ZAŠT
     try{
       const res=await fetch("/api/ai-simulator",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:1000,
+        body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:400,
           messages:[{role:"user",content:prompt}]})});
       const data=await res.json();
       setAiText(data?.content?.[0]?.text||"Nije moguće generirati objašnjenje.");
