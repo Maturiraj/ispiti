@@ -44,6 +44,7 @@ import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
 import { checkRateLimit, consumeRateLimitSlots } from '@/lib/rate-limit'
 import { getAdapter } from '@/lib/exam-secrets/registry'
 import { collectQuestionIds, stripQuestions } from '@/lib/exam-secrets'
+import { canonicalManualReview } from '@/lib/exam-secrets/free-policy'
 import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
 import {
   DAY_MS,
@@ -456,20 +457,8 @@ async function insertBiologyProgress(db, row, extraColumns) {
 
 function buildBiologyBody(result, paid, version, attemptId, secrets) {
   const body = buildBody(result, paid)
-  const manual = Object.fromEntries(Object.entries(body.review?.manual ?? {}).map(([id, fields]) => {
-    // The canonical biology store keeps manual rubrics under answer.rubric.
-    // Only the allowed post-submission rubric is projected from that object.
-    const rubric = secrets[id]?.answer?.rubric
-    return [id, {
-      points: fields.points,
-      ...(typeof fields.modelAnswer === 'string' && { modelAnswer: fields.modelAnswer }),
-      ...(Array.isArray(rubric) && {
-        rubric: rubric.flatMap(item => typeof item?.text === 'string' && Number.isFinite(item.points)
-          ? [{ text: item.text, points: item.points }]
-          : []),
-      }),
-    }]
-  }))
+  const manual = Object.fromEntries(Object.entries(body.review?.manual ?? {})
+    .map(([id, fields]) => [id, canonicalManualReview(fields, secrets[id])]))
   const manualPossiblePoints = Object.values(manual).reduce((sum, task) => sum + (task.points ?? 0), 0)
   const { earned_points, max_points, manual_pending, unanswered } = result.progressRow
   return {
