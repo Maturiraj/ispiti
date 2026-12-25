@@ -12,7 +12,8 @@ import { chk, hasAns } from '../core/grading';
 import { grade } from '../core/progress';
 import { fireConfetti } from '../core/ui';
 import { useTimer } from './helpers';
-const{useState,useEffect,useRef}=React;
+import { useQuestionTime } from './use-question-time';
+const{useState,useEffect}=React;
 
 export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,onDone}){
   const[cur,setCur]=useState(()=>resume?.cur||0);
@@ -25,15 +26,12 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   const[visited,setVisited]=useState({0:true});
   const[done,setDone]=useState(false);
   const[paused,setPaused]=useState(false);
-  const[qTimes,setQTimes]=useState(()=>resume?.qTimes||{});
   const[shownAnswers,setShownAnswers]=useState({});
   const[timerAlert,setTimerAlert]=useState(null);
   const[flashRed,setFlashRed]=useState(false);
   const[errorTags,setErrorTags]=useState({});
-  // Per-question elapsed timer
-  const[qElapsed,setQElapsed]=useState(0);
-  const qElapsedRef=useRef(0);
-  const qStart=useRef(Date.now());
+  // Vrijeme po zadatku; recordTime vraca azurne zbrojeve pa predaja ukljucuje i zadnji zadatak.
+  const{qTimes,qElapsed,setQElapsed,recordTime}=useQuestionTime(resume?.qTimes,cur,done);
   const timerDur=examMode||timedPractice?((resume&&resume.timerS!=null)?resume.timerS:exam.duration):null;
   // Prosječno vrijeme po zadatku na maturi: 150min/35zad ≈ 257s
   const AVG_Q_TIME=Math.round((exam.duration||9000)/Math.max(QSX.length,1));
@@ -54,17 +52,6 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
     });
   }
 
-  // Tick per-question timer svake sekunde
-  useEffect(()=>{
-    if(done) return;
-    const iv=setInterval(()=>{
-      const el=Math.round((Date.now()-qStart.current)/1000);
-      qElapsedRef.current=el;
-      setQElapsed(el);
-    },1000);
-    return ()=>clearInterval(iv);
-  },[cur,done]);
-
   function onTimerWarn(sLeft){if(examMode||timedPractice){setTimerAlert(sLeft);setFlashRed(true);setTimeout(()=>setFlashRed(false),500);}}
   function onTimerExpire(){if((examMode||timedPractice)&&!done)finishExam();}
   const timer=useTimer(timerDur||0,!!(timerDur&&!done&&!paused),onTimerExpire,onTimerWarn);
@@ -74,13 +61,7 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
       answers,cur,flag,conf,timerS:timerDur?timer.s:null,qTimes,ts:Date.now()}));}catch(e2){}
   },[cur,answers,flag,done]);
 
-  function recordTime(fromIdx){
-    const elapsed=Math.round((Date.now()-qStart.current)/1000);
-    const qid=QSX[fromIdx].id;
-    setQTimes(t=>({...t,[qid]:(t[qid]||0)+elapsed}));
-    qStart.current=Date.now();
-  }
-  function goTo(i){recordTime(cur);setCur(i);setVisited(v=>({...v,[i]:true}));if(!practice)setShownAnswers({});qStart.current=Date.now();setQElapsed(0);}
+  function goTo(i){recordTime(QSX[cur].id);setCur(i);setVisited(v=>({...v,[i]:true}));if(!practice)setShownAnswers({});setQElapsed(0);}
   function nextBlank(){
     for(let i=cur+1;i<QSX.length;i++){if(!hasAns(answers[QSX[i].id])){goTo(i);return;}}
     for(let i=0;i<=cur;i++){if(!hasAns(answers[QSX[i].id])){goTo(i);return;}}
@@ -89,7 +70,7 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   function finishExam(){
     try{DS.set("mat_resume","");}catch(e2){}
     if(done)return;
-    recordTime(cur);
+    const finalQTimes=recordTime(QSX[cur].id);
     setDone(true);
     window._playSound?.("done");
     // Izračun rezultata i callback
@@ -119,7 +100,7 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
         razina:exam.razina||"B",
         pct:pct2,grade:g2,cor:cor2,
         total:autoQ2.length,
-        answers,qTimes,
+        answers,qTimes:finalQTimes,
         examMode:!!examMode,
         topic_breakdown,
         errorTags
