@@ -15,6 +15,7 @@ import { DS } from '../core/state';
 import { renderQText } from '../core/mathText';
 import { hasAns } from '../core/grading';
 import { fireConfetti } from '../core/ui';
+import { useQuestionSwipe } from './use-question-swipe';
 const{createElement:e,useState}=React;
 
 // Postovanje "prefers-reduced-motion" dijele animacija kartice i konfeti.
@@ -52,7 +53,6 @@ export function useSimReading({q,cur}){
 export function useSimGestures({QSX,cur,goTo}){
   const qcardRef=React.useRef(null);
   const prevCurRef=React.useRef(cur);
-  const touchRef=React.useRef(null);
   React.useEffect(()=>{
     const dir=cur>prevCurRef.current?1:cur<prevCurRef.current?-1:0;
     prevCurRef.current=cur;
@@ -61,19 +61,7 @@ export function useSimGestures({QSX,cur,goTo}){
       try{el.animate([{opacity:0,transform:"translateX("+(dir*22)+"px)"},{opacity:1,transform:"none"}],{duration:280,easing:"cubic-bezier(.22,1,.36,1)"});}catch(e){}
     }
   },[cur]);
-  function onTouchStart(ev){const t=ev.touches&&ev.touches[0];if(t)touchRef.current={x:t.clientX,y:t.clientY,t:Date.now()};}
-  function onTouchEnd(ev){
-    const st=touchRef.current;touchRef.current=null;if(!st)return;
-    const tg=ev.target;
-    if(tg&&tg.closest&&tg.closest("input,textarea,.calc-panel,.symbar,.opt,button,a,.fig-zoomable")) return;
-    const t=ev.changedTouches&&ev.changedTouches[0];if(!t)return;
-    const dx=t.clientX-st.x,dy=t.clientY-st.y;
-    if(Date.now()-st.t>600)return;
-    if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*2){
-      if(dx<0&&cur<QSX.length-1)goTo(cur+1);
-      else if(dx>0&&cur>0)goTo(cur-1);
-    }
-  }
+  const{onTouchStart,onTouchEnd}=useQuestionSwipe(cur,QSX.length,goTo);
   return{qcardRef,onTouchStart,onTouchEnd};
 }
 

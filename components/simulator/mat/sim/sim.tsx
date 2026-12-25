@@ -24,7 +24,16 @@ import { ResultsView } from './SimResults';
 import { ExampleModal, PauseOverlay, ReviewSheet, KbdHelp, WarmupModal, ExitModal } from './SimOverlays';
 import { useSimReading, useSimGestures, useSimFeedback } from './useSimUx';
 import { useSimKeyboard } from './useSimKeyboard';
+import { createWorkspaceStore } from './workspace-store';
 const{createElement:e,useState}=React;
+// Nasumican rijesen zadatak iste teme (bez dokaza i samog zadatka).
+function pickSolvedExample(q){
+  const pool=[];
+  Object.values(EXAMS).forEach(ex=>{(ex.qs||[]).forEach(qq=>{
+    if(qq.topic===q.topic&&qq.id!==q.id&&qq.steps&&qq.steps.length>0&&qq.type!=="proof"){pool.push(qq);}
+  });});
+  return pool.length?pool[Math.floor(Math.random()*pool.length)]:null;
+}
 export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,onPracticeErrors,onPracticeSimilar,onStats,onFilter,onHome,resume,onPatchResult}){
   const QSX=exam.qs;
   // Sim 1/4: stanje sesije (odgovori, pozicija, vremena, oznake, tajmer, pauza, predaja)
@@ -45,7 +54,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
   const[spSeen,setSpSeen]=useState(()=>{try{return !!localStorage.getItem(__rk("mat_sp_seen"));}catch(e){return true;}});
   React.useEffect(()=>{ if(scratchOpen&&!spSeen){ try{localStorage.setItem(__rk("mat_sp_seen"),"1");}catch(e){} setSpSeen(true); } },[scratchOpen]);
   React.useEffect(()=>{ document.body.classList.toggle("sp-docked", scratchOpen); return ()=>document.body.classList.remove("sp-docked"); },[scratchOpen]);
-  const workspaceRef=React.useRef({});
+  const[workspace]=useState(createWorkspaceStore);
   const[toolsOpen,setToolsOpen]=useState(false);
   const[navMore,setNavMore]=useState(false);
   const[vizOpen,setVizOpen]=useState(null);
@@ -68,13 +77,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
   useEscape(!!example,()=>setExample(null));
   const _weakByTopic=(()=>{const et=(userData&&userData.errorTracker)||{};const o={};Object.values(et).forEach(x=>{if(x&&x.topic&&x.count>0)o[x.topic]=(o[x.topic]||0)+x.count;});return o;})();
   const _bestPct=(()=>{const h=((userData&&userData.history)||[]).filter(x=>x.examKey===exam.key&&typeof x.pct==="number");return h.length?Math.max.apply(null,h.map(x=>x.pct)):null;})();
-  function showSolvedExample(){
-    const pool=[];
-    Object.values(EXAMS).forEach(ex=>{(ex.qs||[]).forEach(qq=>{
-      if(qq.topic===q.topic&&qq.id!==q.id&&qq.steps&&qq.steps.length>0&&qq.type!=="proof"){pool.push(qq);}
-    });});
-    if(pool.length)setExample(pool[Math.floor(Math.random()*pool.length)]);
-  }
+  function showSolvedExample(){const ex=pickSolvedExample(q);if(ex)setExample(ex);}
   const[showNav,setShowNav]=useState(false);
   useEscape(showReview,()=>setShowReview(false));
   useEscape(showNav,()=>setShowNav(false));
@@ -137,7 +140,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     showNav&&e(SimNavSheet,{QSX,sections,cur,answers,flag,rev,done,examMode,hideSolved,setHideSolved,navTopicFilter,setNavTopicFilter,goTo,onClose:()=>setShowNav(false)}),
     showKbd&&e(KbdHelp,{onClose:()=>setShowKbd(false)}),
     // FORMULA MODAL
-    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspaceRef.current,figure:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
+    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspace,figure:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
     showFormulas&&e(FormulaModal,{onClose:()=>setShowFormulas(false),razina:exam&&exam.razina}),
 
     // NAV
@@ -164,7 +167,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
         flag,setFlag,notes,setNotes,conf,setConf,elim,setElim,fbAnim,
         hints,setHints,formulaPeek,setFormulaPeek,helpOpen,setHelpOpen,showSolvedExample,
         selfExpl,setSelfExpl,errorTags,setErrorTags,onPracticeSimilar,
-        scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspaceRef,setSpAsk,
+        scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspace,setSpAsk,
         speaking,speakQ,readMode,setReadMode,hlMode,setHlMode,renderHL,fontScale,setFontScale,
         isBookmarked,toggleBookmark,setZoomFig,setVizOpen,_ghost,_weakByTopic}),
 
