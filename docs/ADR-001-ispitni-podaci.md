@@ -64,119 +64,24 @@ Svaki predmet koristi **iste** rute — bez ad-hoc varijanti po predmetu:
 - `GET /api/sim/<predmet>/exam/<key>` — javni payload ispita
 - `POST /api/sim/<predmet>/grade` — ocjenjivanje na poslužitelju
 
-### 5. Pravila za rute koje vraćaju ključeve
+### 5. Službena predaja (26. 12. 2026.)
 
-- **401** bez prijave, bez iznimke.
-- Tier se čita **isključivo iz baze** (`getUserTier` iz `lib/billing/subscriptions.js` +
-  `normalizeTier` iz `lib/billing/getEffectiveTier.js`). Nikad iz tijela zahtjeva, query
-  parametra, zaglavlja ili bridge/klijentskog stanja.
-- Zaglavlja: `Cache-Control: private, no-store` **i** `Vary: Cookie`.
-- Pokušaj korisnika **bez prava** na ključeve ocjenjuje **server**: odgovor sadrži rezultat,
-  ne ključ. Klijent nikad ne dobije ključ da bi sam usporedio.
+U ispitnom načinu GET vraća pitanja bez rješenja. Besplatno vježbanje u engleskom
+i sociologiji obuhvaća prva tri pitanja. Provjera tih odgovora na poslužitelju
+ne vraća službena rješenja i ne ulazi u službeni rezultat. Razrada u vježbanju
+i analiza po temama dostupne su od Standarda. Pravo se provjerava u bazi.
 
-### 5a. Što rute doista rade (Faza 1, zajednička infrastruktura)
+Nakon potvrđene predaje na ruti za ocjenjivanje prijavljeni učenik uz ocjenu i
+`scores` dobiva `officialAnswers`, tekst za prikaz po automatski ocijenjenom pitanju.
+Objašnjenja i postupci nisu dio tog polja. Pokusni predmeti s vlastitim verzioniranjem
+zadržavaju zaseban ugovor dok se ne objave.
 
-`GET /api/sim/<predmet>/exam/<key>?mode=exam|practice` vraća
-`{ key, meta, texts, qs, keys }`, gdje `keys` **opisuje payload**, a ne zahtjev klijenta:
+Usporedbe koriste prvu spremljenu ispitnu predaju po učeniku, predmetu i roku.
+Ponovna predaja prikazuje taj rezultat i ne dodjeljuje XP. Obavezan je jedinstven
+indeks na korisniku i identifikatoru pokušaja. Odgovori imaju zaglavlja
+`Cache-Control: private, no-store` i `Vary: Cookie`.
 
-| `keys` | Kad | Što je u `qs` |
-| --- | --- | --- |
-| `full` | plaćeni tier, i to samo za ispite iz `allowedExamKeys` tog tiera | svako pitanje nosi ključ |
-| `partial` | free **vježbanje** (prvih `FREE_LIMIT` pitanja tog ispita) | dio pitanja nosi ključ |
-| `none` | free **ispitni mod** | nijedno pitanje nema ključ |
-
-Javni payload se čisti **uvijek**, pa i kad ga adapter već isporučuje čistog; ključevi se
-zatim **spajaju natrag** samo za pitanja koja na njih imaju pravo. Legitimni free izuzeci
-žive isključivo u `lib/exam-secrets/free-policy.js`.
-
-**Svjesna iznimka: free vježbanje pravog ispita.** `freeKeyAllowance` vraća `FREE_LIMIT`
-(3) za `mode=practice`, a **0** za `mode=exam`. To je isti javni preview koji paywall ionako
-pokazuje: u vježbanju free korisnik dalje od trećeg pitanja ne može ni doći
-(`checkSimulatorAccess`, `freePractice`), pa bi mu bez ključa gumb „Provjeri“ i AnswerHelper
-tiho ne radili ništa, a `previewScore` bi tvrdio „0 od 3 točno“ i kad su sva tri točna.
-Cijena je 3 od ~43 pitanja po ispitu; dobitak je da besplatni preview uopće ima smisla.
-
-Iznimka je izvediva **samo zato što je vezana uz pojedinačan dohvat** i drže je tri stvari:
-
-1. skupni dohvat cijele banke ide s `mode=exam` (`BULK_MODE` u `examsLoader.js`), pa
-   70 ispita × 3 ključa ne postoji ni kao slučajna posljedica;
-2. svaki ekran koji traži cijelu banku za free je zaključan (`PAID_SCREENS`);
-3. free korisnik ima **kvotu dohvata ispita**: `FREE_EXAM_FETCH_LIMIT` (30) na sat, mjesta u
-   `ai_rate_limit` (`sim-exam-get:<predmet>:<mjesto>`). Bez nje bi ručnih 70 `curl` poziva
-   dalo 210 punih rješenja u minuti. Plaćeni tier kvote nema — njegovi ekrani nad cijelom
-   bankom rade 70 dohvata odjednom i to im je zadano ponašanje.
-
-U ISPITNOM modu free korisnik i dalje ne dobiva ništa: ispit rješava naslijepo, a ocjenu
-(uz točno/netočno po pitanju) daje ocjenjivačka ruta.
-
-`POST /api/sim/<predmet>/grade` prima `{ examKey, answers, examMode, attemptId }` i vraća
-`{ pct, grade, cor, total, bodovi, xpGain, scores }`, a plaćenom tieru i `topicBreakdown`.
-Odluke vlasnika ugrađene u rutu:
-
-- free **nakon predaje** dobiva točno/netočno po pitanju (`scores`), ali nikad
-  `sol`/`exp`/`why`/`steps` — ruta ključeve ne vraća nikome;
-- **ruta sama** upisuje `sim_progress`; klijentov rezultat se ne uzima na vjeru;
-- dnevni budžet od **5** ocijenjenih predaja po (korisnik, ispit) vrijedi **samo za free**.
-  Budžet je zaštita od oraclea, a oracle postoji samo za onoga tko ključ nema: plaćeni tier
-  iste ključeve već drži u pregledniku (`keys: 'full'`), pa mu ruta ne otkriva ništa novo —
-  budžet bi mu samo pojeo legitiman pokušaj i, gore, ostavio taj pokušaj bez retka u
-  `sim_progress`;
-- razmak od **60 s** (`checkRateLimit`, ključ `sim-grade:<predmet>:<examKey>`) vrijedi za
-  **sve** tierove: on je zaštita od dvostruke predaje, ne od napada. Klijent na takav 429
-  ne računa lokalno nego prikaže odbrojavanje i pošalje **isti** `attemptId`
-  (`GRADE_AUTO_RETRY_MAX_SEC`), pa rezultat završi i u bazi, ne samo na ekranu;
-- `attemptId` je **obavezan** i idempotentan: ponovljeni id vraća isti odgovor, ne upisuje
-  novi redak i ne troši budžet.
-
-**Gdje se budžet broji i zašto ne u `sim_progress`.** Mjesta budžeta su ključevi u
-`public.ai_rate_limit` s prozorom od 24 h (`sim-grade-day:<predmet>:<examKey>:<mjesto>`),
-dakle u tablici koju piše isključivo service-role. Brojanje redaka `sim_progress` imalo je
-dvije rupe: redak nastaje tek nakon uspješnog `INSERT`-a, a ruta pad upisa namjerno prašta
-(dovoljan je `durationSec` izvan raspona `int4` ili odgovor s NUL bajtom pa upis padne,
-brojilo ostane na nuli i budžet se nikad ne potroši); i sam korisnik je po RLS-u smio
-**brisati** svoje retke, pa je budžet resetirao upravo onaj od koga štiti. Uz to:
-- ulaz se provjerava **prije** upisa (raspon `durationSec`, dubina i veličina `answers`,
-  zabrana NUL bajta), a `answers`/`qTimes` se sužavaju na pitanja koja ispit doista ima;
-- RLS za `sim_progress` sužen je na `select` + `insert`
-  (`supabase/migrations/20260922010000_sim_progress_rls_insert_only.sql`);
-- vježbanje smije potrošiti najviše `GRADE_PRACTICE_BUDGET` (3) od 5 mjesta — ostatak je
-  rezerviran za ispitni mod, da pet predaja iz vježbanja ne ostavi korisnika koji je navečer
-  odradio 90-minutnu simulaciju bez ijednog rezultata;
-- idempotencija ne ovisi o pokrenutoj migraciji `attempt_id`: iznad nje stoji **otisak
-  pokušaja** (`attemptId` + stabilan hash odgovora) kao ključ u `ai_rate_limit`, koji vrijedi
-  kroz instance. Ponovljena predaja **istih** odgovora ne troši budžet i ne upisuje drugi
-  redak — rezultat je čista funkcija (ispit, odgovori), pa ponavljanje ne otkriva nijedan novi
-  bit. Budžet time zapravo broji **različite skupove odgovora**, što je točno ono što oracle
-  napad troši, a legitiman korisnik ne;
-- **redoslijed provjera je dio ugovora**: razmak ide PRIJE otiska. Predaja odbijena razmakom
-  nije dovršen pokušaj (nije ocijenjena, nije upisana), pa joj se otisak ne smije zauzeti —
-  inače bi klijentov ponovni pokušaj bio prepoznat kao ponavljanje i vratio ocjenu **bez
-  retka** u `sim_progress`. Ovako ponovni pokušaj nakon isteka razmaka prolazi kao prvi.
-  Predaja odbijena **budžetom** je druga priča: tamo ponovljeni otisak namjerno vraća rezultat
-  bez upisa, jer je budžet doista potrošen.
-
-**Gdje žive brojke.** `GRADE_MIN_INTERVAL_MS`, `GRADE_DAILY_BUDGET`, `GRADE_PRACTICE_BUDGET`,
-`FREE_EXAM_FETCH_LIMIT` i `GRADE_AUTO_RETRY_MAX_SEC` su u `lib/exam-secrets/grade-policy.js`,
-ne u datoteci rute: Next iz `app/**/route.js` prihvaća samo HTTP metode i poznate
-konfiguracijske izvoze, pa je svaki dodatni `export` **greška builda**. Modul je namjerno
-bez ijednog uvoza — brojke čita i klijent (odbrojavanje u `ExamPlayScreenu`), a uvoz
-`lib/rate-limit` bi povukao service-role klijent u klijentski graf. Samo trošenje mjesta je
-zato `consumeRateLimitSlots` u `lib/rate-limit.ts`.
-
-**Iskreno o dosegu — što `scores` po pitanju stvarno košta.** Free korisnik nakon predaje
-dobiva mapu `qid → true|false|null` (odluka vlasnika 1). To je 1 bit po pitanju, ne ključ,
-ali je bočni kanal: tko svaki put pošalje isto slovo na sva pitanja, nakon *k* **različitih**
-predaja zna ključ svakog pitanja s najviše *k+1* opcija. Za ispit s 3 ponuđena odgovora to je
-2 predaje, dakle unutar dnevnog budžeta; za 4 opcije 3 predaje. Original dizajna je
-pretpostavljao ~4×N poziva jer je free dobivao samo agregat — s per-question mapom napad je
-desetak puta jeftiniji.
-
-Odluka vlasnika je da se to prihvati: povratna informacija po pitanju je proizvodno vrijedna,
-a `scores` ne nosi ni `sol` ni `exp` (obrazloženje, koje je glavnina vrijednosti, ostaje
-nedostupno). Ono što napad **stvarno** košta jest otisak pokušaja: ponovljena predaja ISTIH
-odgovora je besplatna i idempotentna, pa budžet od 5 zapravo broji **različite skupove
-odgovora** — točno ono što napadač troši, a legitiman korisnik ne. Zaključak ostaje:
-usporeno, ne spriječeno. Napadač s više računa i strpljenjem i dalje prolazi.
+Sljedeće bilješke opisuju ranije faze. U slučaju razlike primjenjuje se odjeljak 5.
 
 ### 5a-amandman (2026-09-23) — grupni zadaci i ručno ocjenjivanje
 

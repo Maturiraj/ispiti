@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import vm from 'node:vm'
 import * as acorn from 'acorn'
-import { SOC_FREE_DEMO } from '@/lib/exam-secrets/free-policy'
+import socIndex from '@/lib/data/soc/exams-index.json'
 
 /**
  * ADR-001, Faza 2 — MOST ZA SOCIOLOGIJU (ODLUKA 7).
@@ -413,7 +413,7 @@ describe('SociologijaClient — tier stiže nakon handshakea (utrka s planom)', 
     fromFrame({ type: 'DISCERE_READY' })
     await vi.waitFor(() => expect(lastOfType('DISCERE_BOOT')).toBeTruthy())
     expect(lastOfType('DISCERE_CONFIG')).toMatchObject({ tier: 'free', lockResults: true })
-    expect(lastOfType('DISCERE_CONFIG').allowed).toEqual(SOC_FREE_DEMO)
+    expect(lastOfType('DISCERE_CONFIG').allowed).toEqual(socIndex.map(exam => exam.key))
 
     await rerenderWith(view, AUTH({ isPaid: true }))
 

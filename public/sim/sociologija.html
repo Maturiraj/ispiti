@@ -4875,7 +4875,8 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
         manQ.length>0&&e("div",{style:{fontSize:11.5,color:"var(--muted)",marginTop:8}},
           "Sivo su pitanja koja se ne ocjenjuju automatski (kratki odgovori i eseji).")
       ),
-      locked&&wrongAutoQ.length>0&&e(LockedBlock,{label:"Pogrešni odgovori ("+wrongAutoQ.length+")",rows:4,minHeight:170,note:"Točni odgovori i obrazloženja dostupni su od Standard plana."}),
+      score?.officialAnswers&&e("details",null,e("summary",null,score.repeated?"Prva službena predaja · odgovori":"Službeni odgovori"),
+        exam.qs.map((q,i)=>score.officialAnswers[q.id]&&e("p",{key:q.id},(i+1)+". "+score.officialAnswers[q.id]))),
       !locked&&wrongAutoQ.length>0&&e("div",{style:{marginBottom:22}},
         e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",color:"var(--muted)",marginBottom:10}},"Pogrešni odgovori ("+wrongAutoQ.length+")"),
         e("div",{style:{display:"flex",flexDirection:"column",gap:6}},
@@ -4998,6 +4999,14 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
 
 function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,onPracticeErrors}){
   const QSX=exam.qs;
+  const [preview,setPreview]=useState({});
+  async function checkPreview(question){
+    try{
+      const data=await socSubmitToParent({examKey:exam.key,answers,examMode:false,attemptId:crypto.randomUUID()});
+      const ok=data.scores[question.id];
+      setPreview(prev=>({...prev,[question.id]:ok==null?"Ručna provjera":ok?"Točno":"Netočno"}));
+    }catch{ setPreview(prev=>({...prev,[question.id]:"Pokušaj ponovno."})); }
+  }
   // Nacrt se čita JEDNOM, pri montiranju — inicijalizator stanja se izvrši samo
   // tada, pa localStorage i Date.now() ne ulaze u svaki render.
   const draftKey=socDraftKey(exam.key,examMode,practice,timedPractice);
@@ -5233,6 +5242,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
     doneCalledRef.current=true;
     socClearDraft(draftKey);
     const scoreMap=(result.scores&&typeof result.scores==="object")?result.scores:{};
+    if(result.repeated){setAnswers(result.originalAnswers||{});return;}
     if(onDone)onDone({
       pct:result.pct,grade:result.grade,cor:result.cor,total:result.total,
       examKey:exam.key,examLabel:exam.year+". "+exam.label,
@@ -5518,7 +5528,9 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
           ),
           e("div",{className:"qnav"},
             e("button",{className:"btn btn-g",disabled:cur===0,title:"← tipka",onClick:()=>{recordTime(cur);const nc=cur-1;setCur(nc);setVisited(v=>({...v,[nc]:true}));if(!practice)setShownAnswers({});}},"← Prethodno"),
-            // Isto vrijedi za „Provjeri“: bez ključa gumb ne bi imao čime
+            practice&&!hasKey(q)&&e("button",{className:"btn btn-chk",onClick:()=>checkPreview(q)},"Provjeri"),
+          practice&&preview[q.id]&&e("span",{role:"status"},preview[q.id]),
+          // Isto vrijedi za „Provjeri“: bez ključa gumb ne bi imao čime
             // provjeriti, pa bi tiho ne radio ništa.
             practice&&!isRev&&hasKey(q)&&hasAns(answers[q.id])&&e("button",{className:"btn btn-chk",title:"Enter ili Space",onClick:()=>setRev(p=>({...p,[q.id]:true}))},"Provjeri"),
             cur<QSX.length-1

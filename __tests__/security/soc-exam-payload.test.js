@@ -147,35 +147,20 @@ describe('GET /api/sim/soc/exam/[examKey]', () => {
     expect(delivered.opts).toEqual(mc.opts)
   })
 
-  it('free u VJEŽBANJU dobiva ključ samo za prvih FREE_LIMIT pitanja (keys:"partial")', async () => {
-    const { GET, FREE_LIMIT } = await loadRoutes()
-    const res = await GET(...getRequest(PAID_EXAM, 'practice'))
-    const payload = await res.json()
-
-    expect(payload.keys).toBe('partial')
-    const withKeys = payload.qs.filter((q) => q.sol)
-    expect(withKeys).toHaveLength(FREE_LIMIT)
-    expect(payload.qs.slice(FREE_LIMIT).every((q) => !q.sol && !q.exp)).toBe(true)
+  it.each([PAID_EXAM, DEMO_EXAM])('vježbanje %s ima tri javna pitanja', async key => {
+    const { GET } = await loadRoutes()
+    const payload = await (await GET(...getRequest(key, 'practice'))).json()
+    expect(payload.keys).toBe('none')
+    expect(payload.qs).toHaveLength(3)
+    expect(payload.qs.every(q => !q.sol && !q.exp)).toBe(true)
   })
 
-  it('free u VJEŽBANJU demo ispita dobiva sve ključeve (zatečena politika socGate)', async () => {
-    const { GET, SOC_FREE_DEMO } = await loadRoutes()
-    expect(SOC_FREE_DEMO).toContain(DEMO_EXAM)
-
-    const res = await GET(...getRequest(DEMO_EXAM, 'practice'))
-    const payload = await res.json()
-    expect(payload.keys).toBe('full')
-  })
-
-  it('plaćeni tier dobiva keys:"full" i u ispitnom modu', async () => {
+  it('plaćeni korisnik također predaje prije prikaza odgovora', async () => {
     mocks.getUserTier.mockResolvedValue('standard')
     const { GET } = await loadRoutes()
-    const res = await GET(...getRequest(PAID_EXAM, 'exam'))
-    const payload = await res.json()
-
-    expect(payload.keys).toBe('full')
-    expect(payload.qs.every((q) => q.sol || secretStore[q.id]?.sol === undefined)).toBe(true)
-    expect(payload.meta.durationSec).toBe(5400)
+    const payload = await (await GET(...getRequest(PAID_EXAM, 'exam'))).json()
+    expect(payload.keys).toBe('none')
+    expect(payload.qs.every(q => !q.sol)).toBe(true)
     expect(payload.meta.fullLabel).toBe(publicExam.meta.fullLabel)
   })
 
@@ -256,7 +241,7 @@ describe('POST /api/sim/soc/grade', () => {
     expect(row.razina).toBeNull() // sociologija nema razinu
     expect(row.pct).toBe(100)
     expect(row.duration_sec).toBe(1234)
-    expect(row.attempt_id).toBe('soc-attempt-0003')
+    expect(row.attempt_id).toBe('exam:soc:' + PAID_EXAM)
     // topic_breakdown se upisuje i za free, iako mu ne izlazi u odgovoru.
     expect(Object.keys(row.topic_breakdown).length).toBeGreaterThan(0)
   })

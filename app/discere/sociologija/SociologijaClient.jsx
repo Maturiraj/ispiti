@@ -43,7 +43,6 @@ import { saveSimResult } from "@/lib/sim-progress";
 // sve ispite. Popis VIŠE NIJE ovdje: po ADR-001 točki 7 free izuzetak živi na
 // točno jednom mjestu, pa ga i ovaj klijent (DISCERE_CONFIG.allowed) i
 // poslužiteljski adapter (allowedExamKeys → soc) čitaju iz istog modula.
-import { SOC_FREE_DEMO } from "@/lib/exam-secrets/free-policy";
 // Lagani indeks (ključ, godina, rok, broj pitanja) — bez ijednog pitanja, pa ni
 // ključa. Engine isti popis nosi inline kao SOC_EXAM_META; ovdje je allowlista:
 // dohvaća se točno ono što u indeksu postoji, a ne ono što iframe zatraži.
@@ -128,7 +127,7 @@ export default function SociologijaClient() {
 
   useEffect(() => {
     const tier = isPro ? "pro" : isPaid ? "standard" : "free";
-    const allowed = tier === "free" ? SOC_FREE_DEMO : null; // null ⇒ all unlocked (vježbanje)
+    const allowed = tier === "free" ? EXAM_KEYS : null; // null ⇒ all unlocked (vježbanje)
     const paid = tier !== "free";
     const cache = examCache.current;
     const inFlight = gradeInFlight.current;

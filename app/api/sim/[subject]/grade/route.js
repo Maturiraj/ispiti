@@ -1,41 +1,4 @@
-// app/api/sim/[subject]/grade/route.js
-// ─────────────────────────────────────────────────────────────────────────────
-// ADR-001: JEDNA ruta za ocjenjivanje svih predmeta.
-//
-//   POST /api/sim/<predmet>/grade   { examKey, answers, examMode, attemptId, qTimes? }
-//   → free: { pct, grade, cor, total, bodovi, xpGain, scores } (+ points, review
-//            kad ih adapter da — amandman ADR §5a: rubrika i model odgovora
-//            RUČNIH zadataka idu svim tierovima nakon predaje)
-//     paid: …isto… + { topicBreakdown }
-//
-// ODLUKE VLASNIKA ugrađene ovdje:
-//   • free NAKON predaje dobiva točno/netočno po pitanju (`scores`), ali nikad
-//     sol/exp/why/steps — ruta ključeve ne vraća nikome;
-//   • rezultat se NE uzima na vjeru od klijenta: ruta ocjenjuje i SAMA upisuje
-//     red u sim_progress;
-//   • dnevni budžet od 5 ocijenjenih predaja po (korisnik, ispit) vrijedi SAMO
-//     za free: `cor`/`scores` su za njega oracle iz kojeg se ključ izvlači
-//     mijenjanjem jednog odgovora po zahtjevu. Plaćeni tier iste ključeve već ima
-//     u pregledniku, pa mu budžet ne bi uzeo ništa napadaču, a njemu bi pojeo
-//     legitiman pokušaj;
-//   • razmak od 60 s vrijedi za sve — to je zaštita od dvostruke predaje, ne od
-//     napada. Ponovljeni attemptId s ISTIM odgovorima ga ne osjeti.
-//
-// ZAŠTO KORISNIKOV KLIJENT, A NE ADMIN: RLS politika na sim_progress
-// (supabase/migrations/20260627000000_sim_progress.sql) dopušta korisniku
-// select/insert vlastitih redaka, a ruta piše isključivo redak tog korisnika.
-// Service-role bi tu samo zaobišao RLS bez ikakve dobiti. Admin ključ ostaje
-// gdje mu je mjesto — u checkRateLimit (atomični RPC) i getUserTier.
-//
-// ZAŠTO SE BUDŽET NE BROJI U sim_progress: brojanje redaka bilo je dvostruko
-// krhko. (1) Redak nastaje tek nakon uspješnog INSERT-a, a INSERT ruta namjerno
-// prašta — dovoljan je jedan namjerno neispravan `durationSec` ili odgovor s NUL
-// bajtom pa upis padne, brojač nikad ne poraste i budžet se ne potroši.
-// (2) Tablicu korisnik po RLS-u ("for all using auth.uid() = user_id") smije i
-// BRISATI, pa bi budžet resetirao upravo onaj od koga štiti. Zato brojač živi u
-// public.ai_rate_limit, koju piše isključivo service-role (lib/rate-limit.ts),
-// i to kao N "mjesta" s prozorom od 24 h — isti atomični RPC koji drži i razmak
-// od 60 s.
+import { officialAnswers } from '@/lib/exam-secrets/official'
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
@@ -44,7 +7,7 @@ import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
 import { checkRateLimit, consumeRateLimitSlots } from '@/lib/rate-limit'
 import { getAdapter } from '@/lib/exam-secrets/registry'
 import { collectQuestionIds, stripQuestions } from '@/lib/exam-secrets'
-import { canonicalManualReview } from '@/lib/exam-secrets/free-policy'
+import { canonicalManualReview, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
 import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
 import {
   DAY_MS,
@@ -277,7 +240,7 @@ async function insertProgress(db, row, extraColumns = []) {
   if (!error) return null
   // Jedinstveni indeks (user_id, attempt_id): isti pokušaj je već upisan, što je
   // točno ono što idempotencija i traži — nije greška.
-  if (error.code === UNIQUE_VIOLATION) return null
+  if (error.code === UNIQUE_VIOLATION) return error
 
   // Stupci rezultata v2 (result_version, earned_points…) dolaze iz migracije
   // koja u starijem okruženju možda nije pokrenuta. Rezultat je ipak točan, pa
@@ -295,7 +258,7 @@ async function insertProgress(db, row, extraColumns = []) {
     return insertProgress(db, reduced)
   }
 
-  if (!isUnknownColumn(error) || !('attempt_id' in row)) return error
+  if (row.exam_mode || !isUnknownColumn(error) || !('attempt_id' in row)) return error
 
   if (!warnedMissingAttemptColumn) {
     warnedMissingAttemptColumn = true
@@ -345,6 +308,12 @@ function buildBody(result, paid) {
     xpGain: Number(result?.xpGain) || 0,
     scores: isPlainObject(result?.scores) ? result.scores : {},
   }
+  if (result.originalAnswers) {
+    body.originalAnswers = result.originalAnswers
+    body.repeated = true
+    body.xpGain = 0
+  }
+  if (result.officialAnswers) body.officialAnswers = result.officialAnswers
   // Bodovi po pitanju (canonical: { earned, possible }). Predmet koji ih nema
   // (engleski nema bodove po pitanju) polje ne dobiva.
   //
@@ -593,7 +562,7 @@ export async function POST(request, { params } = {}) {
   }
 
   // Ponovljeni attemptId vraća ISTI odgovor i ne troši ni limit ni budžet.
-  const cacheKey = `${user.id}|${subject}|${examKey}|${attemptId}`
+  const cacheKey = `${examMode}|${user.id}|${subject}|${examKey}|${attemptId}`
   const cached = biology ? null : readAttemptCache(cacheKey)
   if (cached) return NextResponse.json(buildBody(cached, paid), { headers: HEADERS })
 
@@ -618,13 +587,38 @@ export async function POST(request, { params } = {}) {
     return gradeBiology({ db: supabase, submission, version, exam, adapter, publicQs, paid, loadSecretsOrFail })
   }
 
-  const prior = await findPriorAttempt(supabase, user.id, subject, examKey, attemptId)
+  // Jedan službeni redak po ispitu. Jedinstveni indeks vrijedi i između
+  // instanci. Dvotočka je izvan skupa dopuštenih klijentskih identifikatora.
+  const officialId = 'exam:' + subject + ':' + examKey
+  if (examMode) submission.attemptId = officialId
+  if (!examMode && !paid && (subject === 'eng' || subject === 'soc')) {
+    const limit = await checkRateLimit(user.id, 'sim-preview:' + subject, 1000)
+    if (limit.limited) return fail('Pričekaj prije sljedeće provjere.', 429)
+    const preview = publicQs.slice(0, FREE_LIMIT)
+    const secrets = await loadSecretsOrFail()
+    if (!secrets) return fail('Provjera nije dostupna.', 503)
+    const result = await adapter.score(preview, secrets, answers)
+    return NextResponse.json(buildBody(result, false), { headers: HEADERS })
+  }
+
+  let prior
+  if (examMode) {
+    const first = await supabase.from('sim_progress').select('answers, exam_mode')
+      .eq('user_id', user.id).eq('subject', subject).eq('exam_key', examKey)
+      .eq('exam_mode', true).order('created_at').order('id').limit(1).maybeSingle()
+    if (first.error) return fail('Predaja nije potvrđena.', 503)
+    prior = first.data
+  } else {
+    prior = await findPriorAttempt(supabase, user.id, subject, examKey, attemptId)
+  }
   if (prior) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
     // Ocjenjuju se SPREMLJENI odgovori, ne novoposlani — inače bi ponovljeni
     // attemptId bio besplatan dodatni pokušaj.
     const replay = await adapter.score(publicQs, secrets, isPlainObject(prior.answers) ? prior.answers : {})
+    if (examMode) replay.originalAnswers = prior.answers ?? {}
+    if (examMode && prior.exam_mode) replay.officialAnswers = officialAnswers(replay.scores, secrets)
     writeAttemptCache(cacheKey, replay)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
   }
@@ -654,7 +648,7 @@ export async function POST(request, { params } = {}) {
   // otkriva nijedan novi bit.
   const replayKey = `sim-grade-attempt:${subject}:${examKey}:${attemptId}:${answersFingerprint(answers)}`
   const replay = await checkRateLimit(user.id, replayKey, DAY_MS)
-  if (replay.limited) {
+  if (replay.limited && !examMode) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
     const result = await adapter.score(publicQs, secrets, answers)
@@ -689,12 +683,19 @@ export async function POST(request, { params } = {}) {
   const extras = progressExtras(result)
 
   const insertError = await insertProgress(supabase, buildProgressRow(submission, exam, result, extras), Object.keys(extras))
-  if (insertError) {
-    // Rezultat je izračunat i točan; izgubljeno je samo trajno spremanje.
-    // Odbiti ga ovdje značilo bi korisniku pojesti pokušaj zbog tuđeg kvara.
-    // Budžet je već potrošen u ai_rate_limit, pa pad upisa ništa ne oslobađa.
-    console.error('[sim/grade] upis u sim_progress nije uspio.', insertError)
+  if (insertError && examMode) {
+    if (insertError.code === UNIQUE_VIOLATION) {
+      const first = await findPriorAttempt(supabase, user.id, subject, examKey, officialId)
+      if (first?.exam_mode) {
+        const saved = await adapter.score(publicQs, secrets, first.answers ?? {})
+        saved.originalAnswers = first.answers ?? {}
+        saved.officialAnswers = officialAnswers(saved.scores, secrets)
+        return NextResponse.json(buildBody(saved, paid), { headers: HEADERS })
+      }
+    }
+    return fail('Predaja nije potvrđena. Pokušaj ponovno.', 503)
   }
+  if (examMode) result.officialAnswers = officialAnswers(result.scores, secrets)
 
   writeAttemptCache(cacheKey, result)
   return NextResponse.json(buildBody(result, paid), { headers: HEADERS })

@@ -625,7 +625,16 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     else goToBlock(bIdx + 1)
   }
 
-  function checkAnswer() {
+  const [feedback, setFeedback] = useState({})
+  async function checkAnswer() {
+    if (!hasKeys && !examMode) {
+      try {
+        const result = await submitGrade({examKey:exam.key, answers, examMode:false, attemptId:crypto.randomUUID()})
+        const ok = result.scores[q.id]
+        setFeedback(prev => ({ ...prev, [q.id]: ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno' }))
+      } catch (error) { showToast(gradeErrorMessage(error)) }
+      return
+    }
     setRev(prev => ({ ...prev, [q.id]: true }))
   }
 
@@ -838,7 +847,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
                 {q.type === 'fb' && <FbQ q={q} a={answers[q.id]} setA={setAnswer} rev={!!rev[q.id]} />}
                 {(q.type === 'sa' || q.type === 'es') && <SaQ q={q} a={answers[q.id]} setA={setAnswer} rev={!!rev[q.id]} />}
 
-                {!!rev[q.id] && <FeedbackBox q={q} a={answers[q.id]} rev={true} />}
+                {!hasKeys && feedback[q.id] && <p role="status">{feedback[q.id]}</p>}
+                {!!rev[q.id] && hasKeys && <FeedbackBox q={q} a={answers[q.id]} rev={true} />}
                 {!examMode && hasKeys && <AnswerHelper key={q.id} q={q} show={!!rev[q.id]} autoExpand={false} onToggle={checkAnswer} />}
               </>
             )}
@@ -846,7 +856,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               {/* Bez ključa "Provjeri" ne može ništa pokazati; za zaključano
                   pitanje ostaje jer vodi na paywall, a to je njegov jedini posao. */}
-              {!examMode && !rev[q.id] && (hasKeys || isLocked) && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
+              {!examMode && !rev[q.id] && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
               <button className="btn btn-g" disabled={pos <= 0} onClick={() => goToPos(pos - 1)}>← Prethodno</button>
               <button className="btn btn-g" disabled={pos < 0 || pos >= visIdx.length - 1} onClick={() => goToPos(pos + 1)}>Sljedeće →</button>
               <button className="btn btn-gold" style={{ marginLeft: 'auto' }} disabled={submitting} onClick={() => {
@@ -934,6 +944,7 @@ export default function EngleskiSimulator() {
   const [examAnswers, setExamAnswers] = useState({})
   // Mapa točno/netočno po pitanju iz odgovora ocjenjivačke rute. Dok postoji,
   // Results i sve razrade rade iz nje, a ne iz ključeva — jedini izvor istine.
+  const [official, setOfficial] = useState(null)
   const [examScores, setExamScores] = useState(null)
   const [userData, setUserData] = useState(() => {
     try {
@@ -1349,10 +1360,11 @@ export default function EngleskiSimulator() {
   // istekle sesije ostao bez razrade po temama i bez praćenja grešaka.
   function onExamDone(result, { navigateTo = 'results', exams = null } = {}) {
     const lookup = exams ? { ...examLookup, ...exams } : examLookup
-    setExamAnswers(result.answers || {})
+    setExamAnswers(result.originalAnswers || result.answers || {})
     setQTimes(result.qTimes || {})
     // Ocjenu je dao poslužitelj → njegova mapa točno/netočno vrijedi svugdje
     // gdje se prije zvao `chk`. Bez nje (virtualne sesije) ostaje lokalni put.
+    setOfficial(result.officialAnswers ? { repeated: result.repeated, key: result.examKey, values: result.officialAnswers } : null)
     setExamScores(result.scores || null)
     const chkFn = result.scores ? scoreLookup(result.scores) : chk
     // Sesija je gotova — nema više što nastaviti. Briše se SAMO zapis ovog
@@ -1364,6 +1376,7 @@ export default function EngleskiSimulator() {
       setResumeCard(null)
       setResumeFor(null)
     }
+    if (result.repeated) return navigate(navigateTo)
     // Build topic_breakdown
     const topic_breakdown = {}
     const ex = result.qs ? { qs: result.qs } : lookup[result.examKey]
@@ -1557,6 +1570,13 @@ export default function EngleskiSimulator() {
           )
           return (
             <>
+            {official?.key === selectedExam.key && official && (
+              <details style={{ padding: 16 }}>
+                <summary>{official.repeated ? 'Prva službena predaja · odgovori' : 'Službeni odgovori'}</summary>
+                {selectedExam.qs.map((q,i) => official.values[q.id] &&
+                  <p key={q.id}>{i+1}. {official.values[q.id]}</p>)}
+              </details>
+            )}
             <Results
               exam={selectedExam}
               answers={examAnswers}

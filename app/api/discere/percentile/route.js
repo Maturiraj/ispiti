@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { computePercentile, bestPctByUser } from "@/lib/discere/percentile";
+import { computePercentile } from "@/lib/discere/percentile";
 
 // GET /api/discere/percentile?subject=hrv&examKey=2025_ljeto_A&pct=72
 // → { n, percentile } — postotak maturanata s lošijim rezultatom na istom ispitu.
 // Vraća samo agregat: pojedinačni redovi ni user_id nikad ne izlaze iz rute.
 
-const WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
+
 const PAGE = 1000;
 const MAX_ROWS = 20000;
 const CACHE_HEADERS = { "Cache-Control": "private, max-age=300" };
@@ -84,10 +84,7 @@ export async function GET(req) {
 
     if (!dist) {
       const admin = createAdminClient();
-      const since = new Date(Date.now() - WINDOW_MS).toISOString();
-
-      // PostgREST nema distinct-on, pa se "jedan red po korisniku (najbolji pct)"
-      // računa u bestPctByUser; stranicanje jer je odgovor ograničen na ~1000 redova.
+      // Uključujemo prvi službeni rezultat, čak i ako je učenik ponovno polagao.
       const rows = [];
       for (let from = 0; from < MAX_ROWS; from += PAGE) {
         const { data, error } = await admin
@@ -96,7 +93,7 @@ export async function GET(req) {
           .eq("subject", subject)
           .eq("exam_key", examKey)
           .eq("exam_mode", true)
-          .gte("created_at", since)
+          .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .range(from, from + PAGE - 1);
         if (error) throw error;
@@ -104,11 +101,18 @@ export async function GET(req) {
         if (data.length < PAGE) break;
       }
 
-      dist = bestPctByUser(rows);
+      const first = new Map();
+      for (const row of rows) if (!first.has(row.user_id)) first.set(row.user_id, row);
+      dist = [...first.values()];
       writeDist(cacheKey, dist);
     }
 
-    return NextResponse.json(computePercentile(dist, pct), { headers: CACHE_HEADERS });
+    const { data: own, error } = await supabase.from("sim_progress").select("pct")
+      .eq("user_id", user.id).eq("subject", subject).eq("exam_key", examKey)
+      .eq("exam_mode", true).order("created_at").order("id").limit(1).maybeSingle();
+    if (error) throw error;
+    if (!own) return NextResponse.json({ n: dist.length, percentile: null }, { headers: CACHE_HEADERS });
+    return NextResponse.json(computePercentile(dist, own.pct), { headers: CACHE_HEADERS });
   } catch (err) {
     console.error("[discere/percentile]", err);
     return NextResponse.json({ error: "Percentil trenutačno nije dostupan." }, { status: 500 });

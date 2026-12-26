@@ -1,37 +1,10 @@
-// app/api/sim/[subject]/exam/[examKey]/route.js
-// ─────────────────────────────────────────────────────────────────────────────
-// ADR-001: JEDNA ruta za isporuku ispita svim predmetima.
-//
-//   GET /api/sim/<predmet>/exam/<examKey>?mode=exam|practice
-//   → { key, meta, texts, qs, keys: 'none' | 'partial' | 'full' }
-//
-// `keys` je opis onoga što je u payloadu, ne zahtjev klijenta:
-//   'full'    — svako pitanje nosi ključ (plaćeni tier, i to samo za ispite iz
-//               allowedExamKeys tog tiera)
-//   'partial' — dio pitanja nosi ključ (free vježbanje: prvih FREE_LIMIT)
-//   'none'    — nijedno pitanje nema ključ (free ispitni mod)
-// Klijentski prekidač ostaje `const hasKeys = qs.some(q => q && q.sol)`, pa mu
-// 'partial' ne treba posebno rukovanje.
-//
-// ODLUKE VLASNIKA (1) i (5): u ISPITNOM modu free korisnik nikad ne dobiva
-// sol/exp/why/steps — ocjenu daje ocjenjivačka ruta. U VJEŽBANJU dobiva pune
-// podatke za prvih FREE_LIMIT pitanja tog ispita, jer je to isti javni preview
-// koji mu paywall ionako pokazuje (dalje od FREE_LIMIT ne može ni doći).
-//
-// Da taj izuzetak ne postane skupni ispis banke, drže ga tri stvari: skupni
-// dohvat ide s `mode=exam` (examsLoader BULK_MODE), ekrani nad cijelom bankom su
-// za free zaključani, a ovdje free korisnik ima kvotu dohvata ispita po satu.
-//
-// Tier se čita ISKLJUČIVO iz baze. Ni query string, ni tijelo, ni bridge.
-// Zaglavlja su `private, no-store` + `Vary: Cookie` jer je odgovor tier-ovisan:
-// s javnim kešom bi CDN plaćeni payload posluživao free korisniku.
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
 import { asKeySet, getAdapter } from '@/lib/exam-secrets/registry'
 import { countLeavesIn, mergeSecretsWithAllowance, stripQuestions } from '@/lib/exam-secrets'
-import { UNLIMITED, freeLeafAllowance } from '@/lib/exam-secrets/free-policy'
+import { UNLIMITED, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
 import { consumeRateLimitSlots } from '@/lib/rate-limit'
 import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
 import {
@@ -137,9 +110,9 @@ export async function GET(request, { params } = {}) {
   const allowed = asKeySet(adapter.allowedExamKeys(tier))
   const paidMayHaveKeys = paid && (allowed === null || allowed.has(examKey))
   // Biologija koristi poslužiteljsko ocjenjivanje za svaki paket.
-  const allowance = subject === 'bio' ? 0 : paidMayHaveKeys ? UNLIMITED : freeLeafAllowance(subject, examKey, mode)
+  const allowance = mode === 'practice' && paidMayHaveKeys && subject !== 'bio' ? UNLIMITED : 0
 
-  let qs = publicQs
+  let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
   let merged = 0
   if (allowance > 0) {
     const secrets = await adapter.loadSecrets(examKey)

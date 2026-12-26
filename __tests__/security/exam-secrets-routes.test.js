@@ -245,7 +245,7 @@ describe('GET /api/sim/[subject]/exam/[examKey]', () => {
     mocks.getUserTier.mockResolvedValue('starter')
     const { GET } = await loadRoutes(makeAdapter())
 
-    const res = await GET(...getRequest('exam'))
+    const res = await GET(...getRequest('practice'))
     const payload = await res.json()
 
     expect(payload.keys).toBe('full')
@@ -265,24 +265,12 @@ describe('GET /api/sim/[subject]/exam/[examKey]', () => {
     expect(mocks.getUserTier).toHaveBeenCalledWith('u1')
   })
 
-  it('free vježbanje otključava TOČNO prvih FREE_LIMIT pitanja i ni jedno više', async () => {
-    const { FREE_LIMIT, freeKeyAllowance } = await import('@/lib/exam-secrets/free-policy')
-    const adapter = makeAdapter()
-    const { GET } = await loadRoutes(adapter)
-
+  it('vježbanje daje samo tri javna pitanja bez odgovora', async () => {
+    const { GET } = await loadRoutes(makeAdapter())
     const payload = await (await GET(...getRequest('practice'))).json()
-
-    // ODLUKA VLASNIKA (5): namjeran, ograničen javni preview — isti onaj koji
-    // paywall ionako pokazuje (dalje od FREE_LIMIT free korisnik ne može doći).
-    expect(freeKeyAllowance(SUBJECT, EXAM_KEY, 'practice')).toBe(FREE_LIMIT)
-    expect(payload.keys).toBe('partial')
-    expect(payload.qs.filter((question) => question.sol !== undefined)).toHaveLength(FREE_LIMIT)
-    // Iza granice nema ničega — ni ključa ni obrazloženja.
-    for (const question of payload.qs.slice(FREE_LIMIT)) {
-      expect(question.sol).toBeUndefined()
-      expect(question.exp).toBeUndefined()
-      expect(question.why).toBeUndefined()
-    }
+    expect(payload.keys).toBe('none')
+    expect(payload.qs).toHaveLength(3)
+    expect(payload.qs.every(q => !q.sol && !q.exp)).toBe(true)
   })
 
   it('ispitni mod free korisniku ne otključava ništa ni kad vježbanje smije', async () => {
@@ -354,7 +342,7 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(supabase.inserts).toHaveLength(0)
   })
 
-  it('free korisnik dobiva scores po pitanju, ali ni jedan ključ ni topicBreakdown', async () => {
+  it('free dobiva službene odgovore bez razrade', async () => {
     const { POST } = await loadRoutes(makeAdapter())
 
     const res = await POST(...postRequest(baseBody()))
@@ -364,6 +352,7 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(res.status).toBe(200)
     expect(payload.scores).toEqual({ q1: true, q2: false, q3: true, q4: null })
     expect(payload).toMatchObject({ cor: 2, total: 3, pct: 67, bodovi: 2, xpGain: 20 })
+    expect(payload.officialAnswers).toEqual({ q1: 'a', q2: 'b', q3: 'a' })
     expect(payload.grade).toBe('dobar')
     expect(payload.topicBreakdown).toBeUndefined()
     for (const sentinel of SENTINELS) expect(raw).not.toContain(sentinel)
@@ -400,7 +389,7 @@ describe('POST /api/sim/[subject]/grade', () => {
       exam_mode: true,
       q_times: { q1: 12 },
       topic_breakdown: { Grammar: { correct: 2, total: 3 } },
-      attempt_id: 'attempt-0001',
+      attempt_id: 'exam:' + SUBJECT + ':' + EXAM_KEY,
     })
     expect(supabase.inserts[0].answers).toEqual(baseBody().answers)
   })
@@ -531,7 +520,7 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(supabase.inserts[0].answers).toEqual({ q1: 'a' })
   })
 
-  it('predaja odbijena budžetom, ponovljena s istim attemptId i odgovorima, vraća rezultat bez upisa', async () => {
+  it('predaja odbijena budžetom, ponovljena s istim attemptId i odgovorima, ne prikazuje odgovore bez upisa', async () => {
     const supabase = makeSupabase()
     mocks.createClient.mockResolvedValue(supabase.client)
     const { GRADE_DAILY_BUDGET, POST } = await loadGradeRoute(makeAdapter())
@@ -540,12 +529,10 @@ describe('POST /api/sim/[subject]/grade', () => {
     const rejected = await POST(...postRequest(baseBody('attempt-RETRY')))
     expect(rejected.status).toBe(429)
 
-    // Isti pokušaj i isti odgovori, nakon isteka razmaka od 60 s: rezultat je
-    // ista čista funkcija, pa ga ruta vrati bez novog mjesta u budžetu — i bez
-    // retka, jer ga prvi poziv nije upisao (budžet ga je odbio).
     rateLimitSeen.delete('u1|sim-grade:' + SUBJECT + ':' + EXAM_KEY)
     const retry = await POST(...postRequest(baseBody('attempt-RETRY')))
-    expect(retry.status).toBe(200)
+    expect(retry.status).toBe(429)
+    expect(await retry.json()).not.toHaveProperty("officialAnswers")
     expect(supabase.inserts).toHaveLength(0)
   })
 
@@ -571,7 +558,7 @@ describe('POST /api/sim/[subject]/grade', () => {
 
     expect(retry.status).toBe(200)
     expect(supabase.inserts).toHaveLength(1)
-    expect(supabase.inserts[0].attempt_id).toBe('attempt-WAIT')
+    expect(supabase.inserts[0].attempt_id).toBe('exam:' + SUBJECT + ':' + EXAM_KEY)
   })
 
   it('isti attemptId daje isti odgovor, bez novog upisa i bez trošenja limita', async () => {
@@ -600,6 +587,15 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(payload.cor).toBe(3)
     expect(supabase.inserts).toHaveLength(0)
     expect(mocks.checkRateLimit).not.toHaveBeenCalled()
+  })
+
+  it('novi id ne mijenja prvi službeni rezultat', async () => {
+    const db = makeSupabase({ prior: { answers: {}, exam_mode:true } })
+    mocks.createClient.mockResolvedValue(db.client)
+    const { POST } = await loadRoutes(makeAdapter())
+    const result = await (await POST(...postRequest(baseBody('another-submission')))).json()
+    expect(result).toMatchObject({ repeated:true, cor:0, xpGain:0, originalAnswers:{} })
+    expect(db.inserts).toHaveLength(0)
   })
 
   it('odbija zahtjev bez attemptId-a i bez odgovora', async () => {
@@ -692,15 +688,11 @@ describe('POST /api/sim/[subject]/grade — bodovi po pitanju (canonical adapter
       max_points: 10,
       manual_pending: true,
       unanswered: ['q3'],
-      attempt_id: 'attempt-0001',
+      attempt_id: 'exam:' + SUBJECT + ':' + EXAM_KEY,
     })
   })
 
-  it('greška o nedostajućem attempt_id ne briše stupce rezultata v2', async () => {
-    // Okruženje s migracijom stupaca v2, ali bez migracije za attempt_id.
-    // Fallback koji gleda SAMO error.code prvo skida extras, pa redak na kraju
-    // ostane i bez attempt_id-a i bez ijednog stupca rezultata — iako ti stupci
-    // u bazi postoje — uz upozorenje koje vodi na krivu migraciju.
+  it('bez trajne potvrde nema službenih odgovora', async () => {
     const supabase = makeSupabase({
       insertError: {
         code: '42703',
@@ -712,10 +704,9 @@ describe('POST /api/sim/[subject]/grade — bodovi po pitanju (canonical adapter
 
     const res = await POST(...postRequest(baseBody()))
 
-    expect(res.status).toBe(200)
-    expect(supabase.inserts).toHaveLength(2)
-    expect(supabase.inserts[1].attempt_id).toBeUndefined()
-    for (const column of V2_COLUMNS) expect(supabase.inserts[1], column).toHaveProperty(column)
+    expect(res.status).toBe(503)
+    expect(await res.json()).not.toHaveProperty('officialAnswers')
+    expect(supabase.inserts).toHaveLength(1)
   })
 
   it('greška o nedostajućem stupcu rezultata v2 ne briše attempt_id', async () => {
@@ -731,7 +722,7 @@ describe('POST /api/sim/[subject]/grade — bodovi po pitanju (canonical adapter
     await POST(...postRequest(baseBody()))
 
     expect(supabase.inserts).toHaveLength(2)
-    expect(supabase.inserts[1].attempt_id).toBe('attempt-0001')
+    expect(supabase.inserts[1].attempt_id).toBe('exam:' + SUBJECT + ':' + EXAM_KEY)
     for (const column of V2_COLUMNS) expect(supabase.inserts[1], column).not.toHaveProperty(column)
   })
 })
@@ -820,24 +811,19 @@ describe('rute nad pravim engleskim adapterom', () => {
     expect(res.headers.get('Vary')).toBe('Cookie')
   })
 
-  it('free + vježbanje: ključ samo za prvih FREE_LIMIT pitanja', async () => {
-    const { FREE_LIMIT } = await import('@/lib/exam-secrets/free-policy')
+  it('free vježbanje ne šalje odgovore', async () => {
     const { GET } = await loadEngRoutes()
-
     const payload = await (await GET(...engGetRequest('practice'))).json()
-
-    expect(payload.keys).toBe('partial')
-    expect(payload.qs.filter(q => q.sol !== undefined)).toHaveLength(FREE_LIMIT)
-    expect(payload.qs.slice(FREE_LIMIT).every(q => q.sol === undefined && q.exp === undefined)).toBe(true)
-    // 3 od 43 pitanja jednog ispita — svjesna iznimka, ne curenje banke.
-    expect(payload.qs.length).toBe(43)
+    expect(payload.keys).toBe('none')
+    expect(payload.qs.every(q => !q.sol && !q.exp)).toBe(true)
+    expect(payload.qs.length).toBe(3)
   })
 
   it('plaćeni tier dobiva pun payload (politika to izričito dopušta)', async () => {
     mocks.getUserTier.mockResolvedValue('pro')
     const { GET } = await loadEngRoutes()
 
-    const payload = await (await GET(...engGetRequest('exam'))).json()
+    const payload = await (await GET(...engGetRequest('practice'))).json()
 
     expect(payload.keys).toBe('full')
     expect(payload.qs.every(q => q.sol !== undefined)).toBe(true)
@@ -879,7 +865,7 @@ describe('rute nad pravim engleskim adapterom', () => {
     // razinaCode iz meta: osnovna → 'B' (sim_progress ne poznaje 'osnovna')
     expect(row.razina).toBe('B')
     expect(row.exam_label).toBe('2024. — Ljetni rok')
-    expect(row.attempt_id).toBe('eng-attempt-01')
+    expect(row.attempt_id).toBe('exam:eng:' + ENG_KEY)
     expect(Object.keys(row.topic_breakdown).length).toBeGreaterThan(0)
   })
 })
