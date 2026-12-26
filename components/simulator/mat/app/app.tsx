@@ -78,6 +78,8 @@ function App(){
     loadAllExams(p=>setExamLoad({pct:p})).then((r)=>{
       setExamLoad(null);
       if(r&&r.total&&r.failed>=r.total) throw new Error("Nijedan ispit nije ucitan.");
+      // Kad popis predanih ispita nije bio poznat, tek dohvat pokaze da nijedan nije otvoren.
+      if(!hasPracticeExams()){ setNoExams(true); return; }
       fn();
     }).catch(()=>{
       setExamLoad(null);
@@ -94,6 +96,8 @@ function App(){
     loadExams(keys,p=>setExamLoad({pct:p})).then((r)=>{
       setExamLoad(null);
       if(r&&r.total&&r.failed>=r.total) throw new Error("Nijedan ispit nije ucitan.");
+      // Kad popis predanih ispita nije bio poznat, tek dohvat pokaze da nijedan nije otvoren.
+      if(!hasPracticeExams()){ setNoExams(true); return; }
       fn();
     }).catch(()=>{
       setExamLoad(null);
