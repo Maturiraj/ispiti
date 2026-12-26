@@ -265,16 +265,21 @@ Ključ u toj datoteci nikad nije zatečeno stanje nego kvar generatora (grupa A6
 Implementacija: `scanPublicExamPayloads` u `scripts/security/exam-secret-scan.mjs`; CLI i
 `runScan` pada na svaki pogodak.
 
-#### Iznimka (2026-12-25): kvizovi u nastavnoj skripti iz Povijesti
+#### Odobrena iznimka za nastavne kvizove iz Povijesti, Fizike i Psihologije
 
-Kviz u nastavnoj skripti odmah pokazuje točan odgovor i obrazloženje, pa rješenja stižu u
-preglednik. Zadatci su autorski i nisu preuzeti iz provedenih ispita ni iz simulatora, dakle
-ne otkrivaju ispitni ključ. Isti obrazac već postoji u skriptama iz Matematike, Kemije i
-Engleskoga jezika.
+Kvizovi u skriptama odmah pokazuju odgovor i obrazloženje. Preglednik zato dobiva
+rješenja nastavnih vježbi. Odobrenje obuhvaća samo 21 pojedinačno navedenu datoteku
+u popisu `exam-secret-baseline.json`. Brojevi vrijede za ove verzije skripti.
 
-Dopušten je porast samo za pet datoteka `app/skripte/data/pov/modules/01` – `05`, ukupno
-290 pogodaka. Ostali unosi i popis ključeva nisu mijenjani. Pravilo iz ovog odjeljka i
-dalje vrijedi za ispite i simulatore, a novi predmet u skriptama traži novo odobrenje.
+| Predmet | Moduli u `app/skripte/data/` | Verzija | Datoteke | Pogodci |
+| --- | --- | --- | ---: | ---: |
+| Povijest | `pov/modules/` 01–05 | c72e75f | 5 | 313 |
+| Fizika | `fiz/modules/` 01–06 | 0b0988c | 6 | 317 |
+| Psihologija | `psi/modules/` 01–10 | 0b24574 | 10 | 235 |
+
+Za svaku datoteku vrijedi njezin zaseban prag. Ukupno je odobreno 865 pogodaka.
+Popis ključeva, prethodni pragovi na glavnoj grani i provjere ispita i simulatora
+ostaju nepromijenjeni. Svako dodatno povećanje zahtijeva novo odobrenje.
 
 ### 7. Regeneracijski lanci
 
