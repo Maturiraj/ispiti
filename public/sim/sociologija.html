@@ -4709,7 +4709,7 @@ function BreakdownCard({label,correct,total,color}){
 
 function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,onPracticeErrors,
                   score=null,submitting=false,submitError=null,retryIn=0,onRetrySubmit}){
-  const QSR=exam.qs;
+  const QSR=score?.details ? exam.qs.map(q=>({...q,...score.details[q.id]})) : exam.qs;
   const autoQ=QSR.filter(q=>q.type!=="sa"&&q.type!=="es");
   const manQ=QSR.filter(q=>q.type==="sa"||q.type==="es");
   const[showAll,setShowAll]=useState(false);
@@ -4884,7 +4884,7 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
             style:{background:"var(--red-d)",border:"1px solid rgba(196,48,48,.2)",borderRadius:"var(--r)",padding:"10px 14px"}},
             e("div",{style:{fontSize:11,color:"var(--muted)",marginBottom:3}},TOPIC_LABELS[q.topic]||q.topic),
             e("div",{style:{fontSize:13,marginBottom:6,lineHeight:1.5}},q.q),
-            q.type==="mc"&&e("div",{style:{fontSize:12,display:"flex",flexWrap:"wrap",gap:8}},
+            q.type==="mc"&&q.sol&&e("div",{style:{fontSize:12,display:"flex",flexWrap:"wrap",gap:8}},
               e("span",{style:{color:"var(--red)"}},"✗ Tvoj: "+(answers[q.id]||"—")+" — "+(q.opts[LL.indexOf(answers[q.id])]||"bez odgovora")),
               e("span",{style:{color:"var(--green)"}},"✓ Točno: "+q.sol.cl+" — "+q.opts[LL.indexOf(q.sol.cl)])
             ),
@@ -4960,8 +4960,8 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
               ),
               e("div",{style:{fontSize:13,lineHeight:1.55,marginBottom:5}},q.q),
               ad&&e("div",{style:{fontSize:12,color:"var(--muted)"}},ad),
-              ok===false&&q.type==="mc"&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točno: "+q.sol.cl+" — "+q.opts[LL.indexOf(q.sol.cl)]),
-              ok===false&&q.type==="ms"&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točni: "+q.sol.cls.join(", ")),
+              ok===false&&q.type==="mc"&&q.sol&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točno: "+q.sol.cl+" — "+q.opts[LL.indexOf(q.sol.cl)]),
+              ok===false&&q.type==="ms"&&q.sol&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točni: "+q.sol.cls.join(", ")),
               !isM&&hasKey(q)&&e(AnswerHelper,{q,show:true,autoExpand:false,onToggle:()=>{}})
             )
           )
@@ -5002,9 +5002,12 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
   const [preview,setPreview]=useState({});
   async function checkPreview(question){
     try{
-      const data=await socSubmitToParent({examKey:exam.key,answers,examMode:false,attemptId:crypto.randomUUID()});
-      const ok=data.scores[question.id];
-      setPreview(prev=>({...prev,[question.id]:ok==null?"Ručna provjera":ok?"Točno":"Netočno"}));
+      const data=await socSubmitToParent({examKey:exam.key, answers:{[question.id]:answers[question.id]}, checkOnly:true, examMode:false,attemptId:crypto.randomUUID()});
+      const id = question.id
+      const ok = data.scores[id]
+      const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
+        data.officialAnswers?.[id], data.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
+      setPreview(prev => ({ ...prev, [id]: text }))
     }catch{ setPreview(prev=>({...prev,[question.id]:"Pokušaj ponovno."})); }
   }
   // Nacrt se čita JEDNOM, pri montiranju — inicijalizator stanja se izvrši samo

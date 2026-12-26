@@ -629,9 +629,12 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   async function checkAnswer() {
     if (!hasKeys && !examMode) {
       try {
-        const result = await submitGrade({examKey:exam.key, answers, examMode:false, attemptId:crypto.randomUUID()})
-        const ok = result.scores[q.id]
-        setFeedback(prev => ({ ...prev, [q.id]: ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno' }))
+        const result = await submitGrade({examKey:exam.key, answers:{[q.id]:answers[q.id]}, checkOnly:true, examMode:false, attemptId:crypto.randomUUID()})
+        const id = q.id
+      const ok = result.scores[id]
+      const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
+        result.officialAnswers?.[id], result.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
+      setFeedback(prev => ({ ...prev, [id]: text }))
       } catch (error) { showToast(gradeErrorMessage(error)) }
       return
     }
@@ -1364,7 +1367,7 @@ export default function EngleskiSimulator() {
     setQTimes(result.qTimes || {})
     // Ocjenu je dao poslužitelj → njegova mapa točno/netočno vrijedi svugdje
     // gdje se prije zvao `chk`. Bez nje (virtualne sesije) ostaje lokalni put.
-    setOfficial(result.officialAnswers ? { repeated: result.repeated, key: result.examKey, values: result.officialAnswers } : null)
+    setOfficial(result.officialAnswers ? { details: result.details, repeated: result.repeated, key: result.examKey, values: result.officialAnswers } : null)
     setExamScores(result.scores || null)
     const chkFn = result.scores ? scoreLookup(result.scores) : chk
     // Sesija je gotova — nema više što nastaviti. Briše se SAMO zapis ovog
@@ -1578,7 +1581,9 @@ export default function EngleskiSimulator() {
               </details>
             )}
             <Results
-              exam={selectedExam}
+              exam={isPaid && official?.key === selectedExam.key && official.details
+                ? { ...selectedExam, qs: selectedExam.qs.map(q => ({ ...q, ...official.details[q.id] })) }
+                : selectedExam}
               answers={examAnswers}
               qTimes={qTimes}
               userData={userData}

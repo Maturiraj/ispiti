@@ -302,6 +302,7 @@ export default function SociologijaClient() {
         answers: d.answers && typeof d.answers === "object" ? d.answers : {},
         qTimes: d.qTimes && typeof d.qTimes === "object" ? d.qTimes : {},
         examMode: !!d.examMode,
+        checkOnly: d.checkOnly === true,
         attemptId,
       };
       if (Number.isInteger(d.durationSec) && d.durationSec >= 0) body.durationSec = d.durationSec;

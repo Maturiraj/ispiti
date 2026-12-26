@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
-import { asKeySet, getAdapter } from '@/lib/exam-secrets/registry'
-import { countLeavesIn, mergeSecretsWithAllowance, stripQuestions } from '@/lib/exam-secrets'
-import { UNLIMITED, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
+import { getAdapter } from '@/lib/exam-secrets/registry'
+import { stripQuestions } from '@/lib/exam-secrets'
+import { FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
 import { consumeRateLimitSlots } from '@/lib/rate-limit'
 import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
 import {
@@ -80,10 +80,6 @@ export async function GET(request, { params } = {}) {
   const paid = isPaidTier(tier)
   if (subject === 'bio' && !canAccessBiologyExam(paid)) return fail('Ovaj ispit nije dostupan za tvoj paket.', 403)
 
-  // Kvota dohvata za free: vježbanje mu nosi ključ za prvih FREE_LIMIT pitanja
-  // (ODLUKA 5), pa bez stropa isti preview postaje ispis cijele banke — 70 poziva
-  // = 210 punih rješenja. Plaćeni tier nije ograničen: ekrani nad cijelom bankom
-  // rade 70 dohvata odjednom i to im je zadano ponašanje.
   if (!paid) {
     const quota = await consumeRateLimitSlots(
       user.id,
@@ -105,29 +101,8 @@ export async function GET(request, { params } = {}) {
   // poluprebačenog adaptera i free korisnika s ključevima u pregledniku.
   const publicQs = stripQuestions(exam.qs, adapter.publicFields)
 
-  // Kvota i `keys` se broje po LISTOVIMA, ne po stavkama na vrhu popisa: jedna
-  // canonical `passage_group` nosi pet pitanja, pa bi brojanje po vrhu od „prva
-  // 3 pitanja“ tiho napravilo 15. Predmeti bez djece (eng, soc) time dobivaju
-  // isti rezultat kao i prije.
-  const totalLeaves = countLeavesIn(publicQs)
-
-  const allowed = asKeySet(adapter.allowedExamKeys(tier))
-  const paidMayHaveKeys = paid && (allowed === null || allowed.has(examKey))
-  // Biologija koristi poslužiteljsko ocjenjivanje za svaki paket.
-  const allowance = mode === 'practice' && paidMayHaveKeys && subject !== 'bio' ? UNLIMITED : 0
-
-  let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
-  let merged = 0
-  if (allowance > 0) {
-    const secrets = await adapter.loadSecrets(examKey)
-    if (secrets) {
-      const result = mergeSecretsWithAllowance(publicQs, secrets, allowance)
-      qs = result.qs
-      merged = result.mergedLeaves
-    }
-  }
-
-  const keys = merged === 0 ? 'none' : merged >= totalLeaves ? 'full' : 'partial'
+  const qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
+  const keys = 'none'
 
   return NextResponse.json(
     { key: exam.key ?? examKey, meta: exam.meta ?? {}, texts: exam.texts ?? {}, qs, keys, ...version },

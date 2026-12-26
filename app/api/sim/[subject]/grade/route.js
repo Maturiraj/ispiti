@@ -313,6 +313,7 @@ function buildBody(result, paid) {
     body.repeated = true
     body.xpGain = 0
   }
+  if (paid && result.details) body.details = result.details
   if (result.officialAnswers) body.officialAnswers = result.officialAnswers
   // Bodovi po pitanju (canonical: { earned, possible }). Predmet koji ih nema
   // (engleski nema bodove po pitanju) polje ne dobiva.
@@ -566,7 +567,7 @@ export async function POST(request, { params } = {}) {
   }
 
   // Ponovljeni attemptId vraća ISTI odgovor i ne troši ni limit ni budžet.
-  const cacheKey = `${examMode}|${user.id}|${subject}|${examKey}|${attemptId}`
+  const cacheKey = `${tier}|${examMode}|${user.id}|${subject}|${examKey}|${attemptId}|${answersFingerprint(body.answers)}|${body.checkOnly === true}`
   const cached = biology ? null : readAttemptCache(cacheKey)
   if (cached) return NextResponse.json(buildBody(cached, paid), { headers: HEADERS })
 
@@ -591,18 +592,30 @@ export async function POST(request, { params } = {}) {
     return gradeBiology({ db: supabase, submission, version, exam, adapter, publicQs, paid, loadSecretsOrFail })
   }
 
+  function attachReview(result, secrets, ids = questionIds) {
+    result.officialAnswers = officialAnswers(result.scores, secrets)
+    if (!paid || !['eng', 'soc'].includes(subject)) return
+    const allowed = adapter.allowedExamKeys(tier)
+    if (allowed && !new Set(allowed).has(examKey)) return
+    result.details = Object.fromEntries(ids.map(id => [id, Object.fromEntries(
+      Object.entries(secrets[id] ?? {}).filter(([field]) => ['sol','exp','why','steps'].includes(field))
+    )]))
+  }
+
   // Jedan službeni redak po ispitu. Jedinstveni indeks vrijedi i između
   // instanci. Dvotočka je izvan skupa dopuštenih klijentskih identifikatora.
   const officialId = 'exam:' + subject + ':' + examKey
   if (examMode) submission.attemptId = officialId
-  if (!examMode && !paid && (subject === 'eng' || subject === 'soc')) {
+  if (!examMode && (!paid || body.checkOnly === true) && (subject === 'eng' || subject === 'soc')) {
     const limit = await checkRateLimit(user.id, 'sim-preview:' + subject, 1000)
     if (limit.limited) return fail('Pričekaj prije sljedeće provjere.', 429)
-    const preview = publicQs.slice(0, FREE_LIMIT)
+    const preview = paid ? publicQs.filter(q => Object.hasOwn(answers, q.id)) : publicQs.slice(0, FREE_LIMIT)
+    if (paid && preview.length !== 1) return fail('Predaj jedan odgovor.', 400)
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Provjera nije dostupna.', 503)
     const result = await adapter.score(preview, secrets, answers)
-    return NextResponse.json(buildBody(result, false), { headers: HEADERS })
+    if (paid) attachReview(result, secrets, [preview[0].id])
+    return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
   }
 
   let prior
@@ -622,7 +635,7 @@ export async function POST(request, { params } = {}) {
     // attemptId bio besplatan dodatni pokušaj.
     const replay = await adapter.score(publicQs, secrets, isPlainObject(prior.answers) ? prior.answers : {})
     if (examMode) replay.originalAnswers = prior.answers ?? {}
-    if (examMode && prior.exam_mode) replay.officialAnswers = officialAnswers(replay.scores, secrets)
+    if (examMode && prior.exam_mode) attachReview(replay, secrets)
     writeAttemptCache(cacheKey, replay)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
   }
@@ -693,13 +706,13 @@ export async function POST(request, { params } = {}) {
       if (first?.exam_mode) {
         const saved = await adapter.score(publicQs, secrets, first.answers ?? {})
         saved.originalAnswers = first.answers ?? {}
-        saved.officialAnswers = officialAnswers(saved.scores, secrets)
+        attachReview(saved, secrets)
         return NextResponse.json(buildBody(saved, paid), { headers: HEADERS })
       }
     }
     return fail('Predaja nije potvrđena. Pokušaj ponovno.', 503)
   }
-  if (examMode) result.officialAnswers = officialAnswers(result.scores, secrets)
+  if (examMode || paid) attachReview(result, secrets)
 
   writeAttemptCache(cacheKey, result)
   return NextResponse.json(buildBody(result, paid), { headers: HEADERS })

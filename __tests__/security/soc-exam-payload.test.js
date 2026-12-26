@@ -253,6 +253,7 @@ describe('POST /api/sim/soc/grade', () => {
       examKey: PAID_EXAM, answers: perfectAnswers(), examMode: true, attemptId: 'soc-attempt-0004',
     }))
     const body = await res.json()
+    expect(Object.keys(body.details)).toHaveLength(publicExam.qs.length)
     expect(body.topicBreakdown).toBeTruthy()
     expect(Object.keys(body.topicBreakdown).length).toBeGreaterThan(0)
   })
