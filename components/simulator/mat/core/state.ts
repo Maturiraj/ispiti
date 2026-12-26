@@ -1,5 +1,6 @@
 // @ts-nocheck
 'use client';
+import { PLANS } from '@/lib/billing/plans';
 /* 5.3: izdvojeno iz components/simulator/MatEngineCore.tsx bez promjene ponasanja.
    Stanje predmeta/plana, DS store + most prema parentu, oznake tema, formule. */
 export const __MAT = { Q_IMAGES: {} };
@@ -10,11 +11,11 @@ export let IS_PAID = false;
 export let PLAN_NAME = "Pro";
 // Fallback na trenutnu produkcijsku cijenu dok DISCERE_CONFIG ne stigne (ili je ne salje),
 // da paywall CTA nikad ne ostane bez cijene.
-export let PLAN_PRICE = "19,99 €/mj";
+export let PLAN_PRICE = PLANS.pro.priceLabel;
 // Vjezbanje, pregled odgovora i razrada rezultata otkljucavaju se Standardom, a ne Prom
 // (PLAN_NAME/PLAN_PRICE su Pro-only znacajke: AI asistent, AI analiza, AI plan).
 export let STD_PLAN_NAME = "Standard";
-export let STD_PLAN_PRICE = "9,99 €/mj";
+export let STD_PLAN_PRICE = PLANS.starter.priceLabel;
 // Besplatan ispitni mod: pravi ispit s timerom je besplatan na SVIM ispitima, a "locked" od
 // sada znaci samo da je vjezbanje nad tim ispitom zakljucano. Zastavica stize iz DISCERE_CONFIG-a
 // (MatFullSimulator salje freeExam:true) i cita se getterom jer se mijenja nakon importa.

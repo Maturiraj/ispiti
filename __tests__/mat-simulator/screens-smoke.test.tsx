@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 import React from 'react';
 import { render, cleanup } from '@testing-library/react';
-import { __addExams } from '@/components/simulator/mat/core/exams';
+import { __addExams, __setExamCatalog } from '@/components/simulator/mat/core/exams';
 import { TodayHero, DailyChallengeScreen, DailySummary } from '@/components/simulator/mat/screens/today';
 import { ModeSelect, GuideScreen } from '@/components/simulator/mat/screens/modes';
 import { PDFReportScreen, ScoreForecast, StatsScreen, AnalyticsPanel, GradePrediction } from '@/components/simulator/mat/screens/stats';
@@ -85,5 +85,20 @@ describe('mat/screens: SRS pomocnici koje koristi TodayHero', () => {
   it('srsLoad vraca objekt, getSrsDueCards niz', () => {
     expect(typeof srsLoad()).toBe('object');
     expect(Array.isArray(getSrsDueCards(srsLoad()))).toBe(true);
+  });
+});
+
+describe('mat/screens: ispit bez sluzbenog kljuca', () => {
+  it('napomenu prikazuje samo ispitu koji je u katalogu tako oznacen', () => {
+    const meta = { year: 2021, season: 'jesen', razina: 'A', label: 'Jesenski rok', durationSec: 10800, questionCount: 1 };
+    __setExamCatalog([{ ...meta, key: 'bez', officialKey: false }, { ...meta, key: 's' }]);
+    const tekst = (examKey) => {
+      const { container } = render(React.createElement(ModeSelect, props({ examKey })));
+      const text = container.textContent;
+      cleanup();
+      return text;
+    };
+    expect(tekst('bez')).toContain('Službeni ključ za ovaj rok nije objavljen');
+    expect(tekst('s')).not.toContain('Službeni ključ');
   });
 });

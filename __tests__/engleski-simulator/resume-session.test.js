@@ -78,11 +78,13 @@ const EXAMS_INDEX = [
 vi.mock('@/lib/engleski-simulator/examsLoader', () => ({
   RAZINE: ['osnovna', 'visa'],
   getExamsIndex: () => EXAMS_INDEX,
-  isExamLoaded: () => true,
-  loadExamByKey: () => Promise.resolve(EXAMS_MAP),
-  isRazinaLoaded: () => true,
-  loadRazina: () => Promise.resolve(EXAMS_MAP),
-  getLoadedSync: () => EXAMS_MAP,
+  createExamsLoader: () => ({
+    isExamLoaded: () => true,
+    loadExamByKey: () => Promise.resolve(EXAMS_MAP),
+    isRazinaLoaded: () => true,
+    loadRazina: () => Promise.resolve(EXAMS_MAP),
+    getLoadedSync: () => EXAMS_MAP,
+  }),
 }))
 
 vi.mock('@/components/engleski-simulator/screens/AnalyticsPanelFull', () => ({

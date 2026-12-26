@@ -40,7 +40,9 @@ function ModeSelect({examKey,onExamMode,onPractice,onPracticeTimer,onVirtual,onB
         ),
         e("div",{className:"ms-meta"},
           examQCount(exam)+" zadataka · "+Math.floor(exam.duration/60)+" minuta"
-        )
+        ),
+        exam.officialKey===false&&e("div",{className:"ms-meta",role:"note"},
+          "Službeni ključ za ovaj rok nije objavljen, pa rješenja nisu službena.")
       ),
       (function(){
         var labs={};(exam.qs||[]).forEach(function(q){if(!q.topic)return;var l=TOPIC_LABELS[q.topic]||q.topic;labs[l]=(labs[l]||0)+1;});

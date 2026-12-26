@@ -139,7 +139,7 @@ function makeAnswers(questions, seed) {
 
 /** Agregat onako kako ga računa `Sim.submit()` u HTML-u. */
 function referenceAggregate(questions, answers) {
-  const auto = questions.filter((q) => q.type !== 'sa' && q.type !== 'es')
+  const auto = questions.filter((q) => q.type !== 'sa' && q.type !== 'es' && refChk(q, answers[q.id]) !== null)
   let cor = 0
   for (const q of auto) if (refChk(q, answers[q.id]) === true) cor += 1
   const pct = auto.length ? Math.round((cor / auto.length) * 100) : 0
@@ -239,9 +239,9 @@ describe('soc — paritet s ocjenjivanjem iz HTML-a', () => {
     expect(ref.chk(null, 'A')).toBeNull()
     expect(ref.chk(undefined, 'A')).toBeNull()
 
-    // Takva pitanja i dalje ulaze u nazivnik (tip nije sa/es) — isto kao u
-    // `Sim.submit()`, gdje je autoQ filtriran samo po tipu.
+    // Takva pitanja ne ulaze u nazivnik: inače ni potpuno točan ispit ne bi
+    // mogao dobiti 100 %. Isto računa i `localAggregate` u HTML-u.
     const result = scoreExam(merged, {})
-    expect(result.total).toBe(merged.filter((q) => q.type !== 'sa' && q.type !== 'es').length)
+    expect(result.total).toBe(merged.filter((q) => q.sol && q.type !== 'sa' && q.type !== 'es').length)
   })
 })
