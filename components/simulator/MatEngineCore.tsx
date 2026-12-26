@@ -8,7 +8,7 @@
 import { __MAT } from './mat/core/state';
 export { __setSubject } from './mat/core/state';
 export { __onExamsChanged, __setExamLoader, __setExamCatalog, __addExams, isExamLoaded, isExamLocked, allExamsLoaded, examQCount, loadExam, loadExams, loadAllExams, __setExams,
-  isExamOnlyLoaded, examOnlyQs, examOnlyExam, __setSummary, getSummary, hasSummary, summaryQuestions } from './mat/core/exams';
+  isExamOnlyLoaded, examOnlyQs, examOnlyExam, __setSubmittedExams, isPracticeOpen, practiceExam, __setSummary, getSummary, hasSummary, summaryQuestions } from './mat/core/exams';
 export { Sim } from './mat/sim/sim';
 export { App } from './mat/app/app';
 export { ErrorBoundary } from './mat/app/error-boundary';

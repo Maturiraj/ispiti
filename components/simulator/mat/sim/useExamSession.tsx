@@ -9,13 +9,17 @@
 import React from 'react';
 import { DS } from '../core/state';
 import { chk, hasAns } from '../core/grading';
-import { grade } from '../core/progress';
 import { fireConfetti } from '../core/ui';
+import { __markExamSubmitted } from '../core/exams';
+import { checkOne, gradedQuestions } from '../core/official';
+import { MANUAL_TYPES, scoreMatExam } from '@/lib/mat-grading';
+import { gradeErrorMessage, newAttemptId, submitGrade } from '@/lib/discere/grade-client';
+import { GRADE_AUTO_RETRY_MAX_SEC } from '@/lib/exam-secrets/grade-policy';
 import { useTimer } from './helpers';
 const{useState,useEffect,useRef}=React;
 
 export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,onDone}){
-  const[cur,setCur]=useState(()=>resume?.cur||0);
+  const[cur,setCur]=useState(()=>Math.min(resume?.cur||0,QSX.length-1));
   const[answers,setAnswers]=useState(()=>resume?.answers||{});
   const[conf,setConf]=useState(()=>resume?.conf||{});
   const[flag,setFlag]=useState(()=>resume?.flag||{});
@@ -30,6 +34,18 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   const[timerAlert,setTimerAlert]=useState(null);
   const[flashRed,setFlashRed]=useState(false);
   const[errorTags,setErrorTags]=useState({});
+  // Sluzbeni ispiti: ishod posluzitelja, stanje predaje i provjereni zadaci u vjezbi.
+  const[graded,setGraded]=useState(null);
+  const[summary,setSummary]=useState(null);     // zbroj vjezbe dok rjesenja nisu otvorena
+  const[submit,setSubmit]=useState(null);       // null | {state:"sending"|"wait"|"error",...}
+  const[checks,setChecks]=useState({});         // qid -> {a,ok}
+  const[checkState,setCheckState]=useState(null); // null | {qid,busy} | {qid,msg}
+  const attemptId=useRef(null);
+  if(!attemptId.current) attemptId.current=resume?.attemptId||newAttemptId();
+  const sending=useRef(false);
+  const retry=useRef(null);
+  const answersRef=useRef(answers);
+  answersRef.current=answers;
   // Per-question elapsed timer
   const[qElapsed,setQElapsed]=useState(0);
   const qElapsedRef=useRef(0);
@@ -67,12 +83,13 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
 
   function onTimerWarn(sLeft){if(examMode||timedPractice){setTimerAlert(sLeft);setFlashRed(true);setTimeout(()=>setFlashRed(false),500);}}
   function onTimerExpire(){if((examMode||timedPractice)&&!done)finishExam();}
-  const timer=useTimer(timerDur||0,!!(timerDur&&!done&&!paused),onTimerExpire,onTimerWarn);
-  useEffect(()=>{
+  const timer=useTimer(timerDur||0,!!(timerDur&&!done&&!paused&&!submit),onTimerExpire,onTimerWarn);
+  function saveResume(patch){
     if(done||exam.season==="session"||exam.season==="random")return;
     try{DS.set("mat_resume",JSON.stringify({key:exam.key,examMode,timedPractice,practice,
-      answers,cur,flag,conf,timerS:timerDur?timer.s:null,qTimes,ts:Date.now()}));}catch(e2){}
-  },[cur,answers,flag,done]);
+      answers,cur,flag,conf,timerS:timerDur?timer.s:null,qTimes,attemptId:attemptId.current,ts:Date.now(),...patch}));}catch(e2){}
+  }
+  useEffect(()=>{ saveResume(); },[cur,answers,flag,done]);
 
   function recordTime(fromIdx){
     const elapsed=Math.round((Date.now()-qStart.current)/1000);
@@ -87,44 +104,93 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   }
 
   function finishExam(){
-    try{DS.set("mat_resume","");}catch(e2){}
-    if(done)return;
+    if(done||sending.current) return;
+    const elapsed=Math.round((Date.now()-qStart.current)/1000);
     recordTime(cur);
+    const qid=QSX[cur].id;
+    const times={...qTimes,[qid]:(qTimes[qid]||0)+elapsed};
+    const given=answersRef.current;
+    if(exam._server) sendExam(given,times);
+    else complete(scoreMatExam(QSX,given,chk),QSX,given,times,null);
+  }
+
+  // Rezultat je gotov: lokalno za uvezene ispite i slozene vjezbe, inace s posluzitelja.
+  function complete(result,qs,given,times,server){
+    try{DS.set("mat_resume","");}catch(e2){}
+    setQTimes(times);
+    if(server) setGraded(server);
+    setSubmit(null);
     setDone(true);
     window._playSound?.("done");
-    // Izračun rezultata i callback
-    const autoQ2=QSX.filter(q=>q.type!=="proof"&&q.type!=="sa");
-    const totalPoints2=autoQ2.reduce((s,q)=>s+(q.points||1),0);
-    const earnedPoints2=autoQ2.reduce((s,q)=>{const ok=chk(q,answers[q.id]);return s+(ok===true?(q.points||1):0);},0);
-    const pct2=Math.round(earnedPoints2/totalPoints2*100)||0;
-    if(pct2===100) fireConfetti();
-    const g2=grade(pct2);
-    const cor2=autoQ2.filter(q=>chk(q,answers[q.id])===true).length;
-    // Bug #1 fix: izgradi topic_breakdown
-    const topic_breakdown={};
-    autoQ2.forEach(q=>{
-      const t=q.topic||"ostalo";
-      if(!topic_breakdown[t]) topic_breakdown[t]={correct:0,total:0,points:0,earned:0};
-      topic_breakdown[t].total++;
-      topic_breakdown[t].points+=(q.points||1);
-      if(chk(q,answers[q.id])===true){
-        topic_breakdown[t].correct++;
-        topic_breakdown[t].earned+=(q.points||1);
-      }
-    });
+    if(result.pct===100) fireConfetti();
     if(onDone){
       setTimeout(()=>onDone({
         examKey:exam.key,
         examLabel:exam.year+"  -  "+exam.label,
         razina:exam.razina||"B",
-        pct:pct2,grade:g2,cor:cor2,
-        total:autoQ2.length,
-        answers,qTimes,
+        pct:result.pct,grade:result.grade,cor:result.cor,
+        total:result.total,
+        answers:given,qTimes:times,
         examMode:!!examMode,
-        topic_breakdown,
-        errorTags
+        topic_breakdown:result.topicBreakdown,
+        errorTags,qs,
+        ...(exam._server&&{xpGain:result.xpGain,repeated:!!(server&&server.repeated),
+          serverSaved:!!server&&server.serverSaved!==false,attemptId:attemptId.current})
       }),50);
     }
+  }
+
+  // Predaja na posluzitelj. Odgovori i isti attemptId ostaju spremljeni dok ne stigne rezultat.
+  async function sendExam(given,times){
+    sending.current=true;
+    retry.current=()=>sendExam(given,times);
+    saveResume({answers:given,qTimes:times});
+    setSubmit({state:"sending"});
+    try{
+      const server=await submitGrade("mat",{examKey:exam.key,answers:given,qTimes:times,examMode:!!examMode,
+        attemptId:attemptId.current,durationSec:Math.min(86400,Object.values(times).reduce((s,t)=>s+(t||0),0))});
+      // Vjezba prije prve sluzbene predaje: samo zbroj, bez povijesti i XP-a.
+      if(!examMode&&server.awaitingSubmission){
+        try{DS.set("mat_resume","");}catch(e2){}
+        setSummary(server);setSubmit(null);setDone(true);
+        return;
+      }
+      const qs=gradedQuestions(QSX,server);
+      if(examMode) __markExamSubmitted(exam.key);
+      complete({...server,topicBreakdown:scoreMatExam(qs,given,chk).topicBreakdown},qs,given,times,server);
+    }catch(err){
+      const wait=err&&err.status===429?err.retryAfterSec||0:0;
+      // Vjezba s otvorenim rjesenjima moze se ocijeniti i bez posluzitelja.
+      if(!examMode&&QSX.every(q=>q.sol)) complete(scoreMatExam(QSX,given,chk),QSX,given,times,null);
+      else if(wait>0&&wait<=GRADE_AUTO_RETRY_MAX_SEC) setSubmit({state:"wait",sec:wait});
+      else setSubmit({state:"error",msg:err&&err.status===422?err.message:gradeErrorMessage(err)});
+    }finally{ sending.current=false; }
+  }
+  useEffect(()=>{
+    if(submit?.state!=="wait") return;
+    const id=setTimeout(()=>{
+      if(submit.sec>1) setSubmit({state:"wait",sec:submit.sec-1});
+      else retry.current?.();
+    },1000);
+    return()=>clearTimeout(id);
+  },[submit]);
+  const canReturn=!examMode||!timerDur||timer.s>0;
+
+  // Provjera po zadatku: trenutna uz rjesenje, a bez njega je radi posluzitelj. Prije prve
+  // sluzbene predaje je nema, kao ni za tipove koje posluzitelj ne ocjenjuje.
+  function canCheck(q){ return !!q.sol||!exam._server||(!exam._awaiting&&!MANUAL_TYPES.has(q.type)); }
+  function checkAnswer(q,apply){
+    const a=answersRef.current[q.id];
+    if(!exam._server||q.sol){ apply(chk(q,a)); return; }
+    if(checkState?.busy||!canCheck(q)) return;
+    setCheckState({qid:q.id,busy:true});
+    checkOne(exam.key,q.id,a).then(ok=>{
+      setAnswers(p=>({...p,[q.id]:a}));
+      setChecks(p=>({...p,[q.id]:{a,ok}}));
+      setCheckState(null);
+      apply(ok);
+    }).catch(err=>setCheckState({qid:q.id,msg:err&&(err.status===429||err.status===400)?err.message
+      :err&&err.status===401?"Sesija je istekla. Prijavi se pa pokušaj ponovno.":"Provjera nije uspjela. Pokušaj ponovno."}));
   }
 
   return{
@@ -133,5 +199,7 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
     timerAlert,setTimerAlert,flashRed,errorTags,setErrorTags,
     qElapsed,timer,timerDur,AVG_Q_TIME,
     goTo,nextBlank,toggleBookmark,finishExam,
+    graded,summary,checks,checkState,checkAnswer,canCheck,
+    submit,canReturn,retrySubmit:()=>retry.current?.(),cancelSubmit:()=>setSubmit(null),
   };
 }

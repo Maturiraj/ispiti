@@ -24,6 +24,7 @@ export function isFreeExam(){ return FREE_EXAM; }
 export function planCta(){ return "🔒 Otključaj uz "+PLAN_NAME+(PLAN_PRICE?" — "+PLAN_PRICE:""); }
 // Vjezbanje i razrada rezultata su Standard, ne Pro — zato zaseban CTA.
 export function standardCta(){ return "🔒 Otključaj uz "+STD_PLAN_NAME+(STD_PLAN_PRICE?" — "+STD_PLAN_PRICE:""); }
+export const AWAITING_NOTE="Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita.";
 export const MAT_RESULTS_UPGRADE_URL="/pro?from=mat-results&plan=standard";
 // Poruka parentu da korisnik želi nadogradnju; from/plan odreduju povratnu rutu i
 // preselektirani plan na /pro (bez njih korisnik zavrsi na /pro?from=discere).

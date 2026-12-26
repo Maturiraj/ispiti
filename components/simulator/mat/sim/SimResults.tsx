@@ -24,16 +24,28 @@ import { AnswerHelper, MaturaRubric } from '../tools/question';
 import LockedResultsBlock from '@/components/discere/paywall/LockedResultsBlock';
 const{createElement:e,useState,useEffect,Fragment}=React;
 
-export function ResultsView({exam,QSX,answers,flag,conf,qTimes,errorTags,userData,done,
+export function ResultsView({exam,QSX,graded,examMode,answers,flag,conf,qTimes,errorTags,userData,done,
   onExit,onHome,onStats,onFilter,onPracticeErrors,onPracticeSimilar,onPatchResult}){
   const[revFilter,setRevFilter]=useState("all");
   const[revCol,setRevCol]=useState({});
   const[selfGrade,setSelfGrade]=useState({});
   const[showUpgradeR,setShowUpgradeR]=useState(false);
+  // Percentil tek kad je posluzitelj potvrdio prvu sluzbenu predaju.
+  const[percentile,setPercentile]=useState(null);
+  useEffect(()=>{
+    if(!graded||!examMode||graded.repeated)return;
+    let live=true;
+    fetch("/api/discere/percentile?subject=mat&examKey="+encodeURIComponent(exam.key)+"&pct="+graded.pct)
+      .then(r=>r.ok?r.json():null)
+      .then(d=>{if(live&&typeof d?.percentile==="number")setPercentile(d.percentile);})
+      .catch(()=>{});
+    return()=>{live=false;};
+  },[graded,examMode,exam.key]);
   const[aiRes,setAiRes]=useState(null);
   const[aiResState,setAiResState]=useState("idle");
   React.useEffect(()=>{
-    if(!done||typeof onPatchResult!=="function")return;
+    // Ponovljena predaja nema vlastiti zapis u povijesti, pa ga procjena ne smije mijenjati.
+    if(!done||graded?.repeated||typeof onPatchResult!=="function")return;
     const aQ=QSX.filter(q=>q.type!=="proof"&&q.type!=="sa");
     const sQ=QSX.filter(q=>q.type==="proof"||q.type==="sa");
     const gQ=sQ.filter(q=>selfGrade[q.id]!==undefined);
@@ -76,6 +88,10 @@ export function ResultsView({exam,QSX,answers,flag,conf,qTimes,errorTags,userDat
     // Ocjena, postotak, bodovi i XP su besplatni; razrada (tocni odgovori, obrazlozenja,
     // analiza po temama, savjeti, vjezbanje gresaka) ide od Standard plana navise.
     const canSeeDetails=IS_PAID;
+    // Razradu (rjesenja, postupak) posluzitelj salje placenim planovima; bez nje ostaje
+    // popis tocno/netocno sa sluzbenim odgovorima.
+    const hasSolutions=QSX.some(q=>q.sol);
+    const showOfficial=!!graded&&!(canSeeDetails&&hasSolutions);
 
     // Update user data  -  poziva se iz finishExam()
     const wrongAutoQ=autoQ.filter(q=>chk(q,answers[q.id])===false);
@@ -123,10 +139,13 @@ export function ResultsView({exam,QSX,answers,flag,conf,qTimes,errorTags,userDat
         e("div",{className:"res-pct",style:{color:"#fff"}},e(CountUp,{to:pct,suffix:"%",duration:950})),
         e("div",{style:{fontSize:13,color:"rgba(255,255,255,.7)",marginBottom:4}},
           cor+"/"+scoredN+" zadataka točno · "+earnedPoints+"/"+totalPoints+" bodova"),
+        graded&&e("div",{style:{fontSize:12,color:"rgba(255,255,255,.7)"}},"Ocjena se odnosi na "+autoQ.length+" od "+QSX.length+" zadataka."),
+        percentile!==null&&e("div",{style:{fontSize:12.5,color:"rgba(255,255,255,.85)",marginTop:4}},"Bolji/a od "+percentile+" % maturanata koji su rješavali ovaj ispit"),
+        graded?.repeated&&e("div",{role:"status",style:{fontSize:12.5,color:"#ffd56b",margin:"8px auto 0",maxWidth:340,lineHeight:1.5}},"Vježba. Ispit je već službeno predan, pa prvi rezultat i percentil ostaju isti, bez dodatnog XP-a."),
         e("div",{style:{display:"inline-flex",gap:8,marginTop:10}},
-          e("span",{style:{fontSize:12,fontWeight:800,padding:"4px 12px",borderRadius:99,
+          !graded?.repeated&&e("span",{style:{fontSize:12,fontWeight:800,padding:"4px 12px",borderRadius:99,
             background:"rgba(233,180,70,.18)",border:"1px solid rgba(233,180,70,.4)",color:"#ffd56b"}},
-            "+"+calcXpGain(pct,autoQ.length)+" XP"),
+            "+"+(graded?graded.xpGain:calcXpGain(pct,autoQ.length))+" XP"),
           (userData?.streak||0)>0&&e("span",{style:{fontSize:12,fontWeight:800,padding:"4px 12px",borderRadius:99,
             background:"rgba(255,255,255,.1)",border:"1px solid rgba(255,255,255,.22)",color:"#fff"}},
             "🔥 "+(userData.streak)+" dana"),(function(){var pt=autoQ.filter(function(q){return q.warn;}).length;if(!pt)return null;var pa=autoQ.filter(function(q){return q.warn&&chk(q,answers[q.id])===true;}).length;return e("span",{style:{fontSize:12,fontWeight:800,padding:"4px 12px",borderRadius:99,background:"rgba(80,200,120,.16)",border:"1px solid rgba(80,200,120,.42)",color:"#7CEBB0"}},"🛡️ "+pa+"/"+pt+" zamki izbjegnuto");})()
@@ -147,7 +166,7 @@ export function ResultsView({exam,QSX,answers,flag,conf,qTimes,errorTags,userDat
           _delta>0?e("span",{style:{color:"#7CEBB0"}},"▲ +"+_delta+" napretka!"):_delta<0?e("span",{style:{color:"#ffb4b4"}},"▼ "+Math.abs(_delta)):e("span",{style:{opacity:.7}},"isti rezultat — idemo dalje!")
         );
       })(),
-        canSeeDetails&&selfQ.length>0&&e("div",{style:{
+        canSeeDetails&&hasSolutions&&selfQ.length>0&&e("div",{style:{
           fontSize:12,color:ungraded>0?"rgba(255,220,100,.95)":"rgba(140,235,180,.95)",marginTop:8,
           background:"rgba(255,255,255,.08)",border:"1px solid rgba(255,255,255,.15)",
           borderRadius:8,padding:"6px 12px",display:"inline-block"}},
@@ -277,9 +296,19 @@ export function ResultsView({exam,QSX,answers,flag,conf,qTimes,errorTags,userDat
         );
       })(),
       canSeeDetails&&(function(){var ts={};[...autoQ,...gradedQ].forEach(function(qq){var ok=(qq.type==="proof"||qq.type==="sa")?selfGrade[qq.id]===true:chk(qq,answers[qq.id])===true;var lab=TOPIC_LABELS[qq.topic]||qq.topic||"ostalo";if(!ts[lab])ts[lab]={c:0,n:0,k:qq.topic};ts[lab].n++;if(ok)ts[lab].c++;});var rows=Object.keys(ts).map(function(lab){return{k:ts[lab].k,label:lab,pct:Math.round(ts[lab].c/ts[lab].n*100),n:ts[lab].n};});return e(WeakSpotTips,{rows:rows,onDrill:onPracticeSimilar});})(),
-      !canSeeDetails&&e(LockedResultsBlock,{label:"Pregled zadataka i točni odgovori",rows:5,minHeight:200,upgradeHref:MAT_RESULTS_UPGRADE_URL,
+      showOfficial&&e("div",{className:"official-list",style:{marginBottom:20}},
+        e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".09em",textTransform:"uppercase",color:"var(--muted)",marginBottom:14,marginTop:8}},"Službeni odgovori"),
+        QSX.map((q,i)=>{
+          const ok=chk(q,answers[q.id]);
+          const option=v=>q.type==="mc"&&q.opts?.[LL.indexOf(v)]?[v+") ",renderOptText(q.opts[LL.indexOf(v)])]:renderOptText(String(v));
+          return e("div",{key:q.id,style:{padding:"9px 0",borderBottom:"1px solid var(--bdr)",fontSize:12.5,lineHeight:1.6,color:"var(--text)"}},
+            e("strong",{style:{color:ok===true?"var(--green)":ok===false?"var(--red)":"var(--gold)"}},(i+1)+". "+(ok===true?"✓ Točno":ok===false?"✗ Netočno":"✏️ Usporedi sam/a")),
+            e("div",{style:{color:"var(--muted)"}},"Tvoj odgovor: ",hasAns(answers[q.id])?option(answers[q.id]):"bez odgovora"),
+            q._official&&e("div",null,"Službeni odgovor: ",option(q._official)));
+        })),
+      !canSeeDetails&&e(LockedResultsBlock,{label:graded?"Postupak i objašnjenja":"Pregled zadataka i točni odgovori",rows:5,minHeight:200,upgradeHref:MAT_RESULTS_UPGRADE_URL,
         note:"Točna rješenja, obrazloženja korak po korak i pregled svakog zadatka otključaješ Standard planom."}),
-      canSeeDetails&&e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".09em",textTransform:"uppercase",
+      canSeeDetails&&!showOfficial&&e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".09em",textTransform:"uppercase",
         color:"var(--muted)",marginBottom:14,marginTop:8,display:"flex",alignItems:"center",gap:8}},
         e("span",null,"Pregled zadataka"),
         e("div",{style:{flex:1,height:1,background:"var(--bdr)"}}),
@@ -328,14 +357,14 @@ export function ResultsView({exam,QSX,answers,flag,conf,qTimes,errorTags,userDat
           background:"var(--gold-d)",border:"1px solid var(--gold-b)",borderLeft:"3px solid var(--gold)",
           borderRadius:10,color:"var(--text)"}},
           "\uD83D\uDD01 Uzorak gre\u0161ke: \u201e"+(lbl[top[0]]||top[0])+"\u201c \u00d7"+top[1]+" \u2014 isti tip pogre\u0161ke se ponavlja. Njega prvo razbij.");})(),
-      canSeeDetails&&e("div",{style:{display:"flex",gap:7,flexWrap:"wrap",marginBottom:14}},
+      canSeeDetails&&!showOfficial&&e("div",{style:{display:"flex",gap:7,flexWrap:"wrap",marginBottom:14}},
         revTab("all","Svi",QSX.length,null),
         (wrongAutoQ.length+gradedFalse.length)>0&&revTab("wrong","✗ Netočni",wrongAutoQ.length+gradedFalse.length,"var(--red)"),
         flaggedQ.length>0&&revTab("flag","⚑ Označeni",flaggedQ.length,"var(--gold)"),
         selfQ.length>0&&revTab("manual","✏️ Opisni",selfQ.length,"var(--gold)"),
         overconfQ.length>0&&revTab("overconf","😎 Siguran a kriv",overconfQ.length,"var(--red)")
       ),
-      canSeeDetails&&e("div",{className:"revlist"},QSX.map((q,i)=>{
+      canSeeDetails&&!showOfficial&&e("div",{className:"revlist"},QSX.map((q,i)=>{
         if(!_revShow.has(q.id)) return null;
         const isM=q.type==="proof"||q.type==="sa"||q.type==="pa";
         const isColl=!!revCol[q.id];
@@ -392,7 +421,7 @@ export function ResultsView({exam,QSX,answers,flag,conf,qTimes,errorTags,userDat
         padding:"20px 0",borderTop:"1px solid var(--bdr)"}},
         e("button",{className:"btn btn-g",onClick:onExit},"← Natrag"),
         onHome&&e("button",{className:"btn btn-g",onClick:onHome},"🏠 Početna"),
-        canSeeDetails&&wrongAutoQ.length>0&&onPracticeErrors&&e("button",{
+        canSeeDetails&&!showOfficial&&wrongAutoQ.length>0&&onPracticeErrors&&e("button",{
           className:"btn btn-red",onClick:()=>onPracticeErrors(wrongAutoQ,exam),
           style:{background:"linear-gradient(135deg,var(--red-d),rgba(196,48,48,.15))",
             border:"1px solid rgba(196,48,48,.35)",color:"var(--red)",fontWeight:700}

@@ -51,6 +51,7 @@ function AnswerHelper({q,autoExpand,hideToggle}){
   useEffect(function(){return function(){if(_playRef.current)clearInterval(_playRef.current);};},[]);
   useEffect(()=>{setOpen(!!autoExpand);setWhyOpen(false);setStepsShown(1);_stopPlay();},[q.id]);
 
+  if(!q.sol) return null;
   if(!open) return hideToggle?null:e("button",{
     className:"ah-toggle-btn",onClick:()=>setOpen(true)
   },"📐 Pogledaj rješenje");
@@ -182,7 +183,7 @@ function QToolbar({glossaryText,warn,vizKind,qid,onViz}){
     (panel==="warn"&&warn)?e("div",{style:{display:"flex",alignItems:"flex-start",gap:9,padding:"11px 14px",marginBottom:16,borderRadius:"var(--r)",background:"rgba(233,180,70,.08)",border:"1px solid rgba(233,180,70,.32)",fontSize:12.5,color:"var(--gold)",lineHeight:1.62}},e("span",{style:{flexShrink:0,marginTop:1}},"⚠️"),e("span",{style:{flex:1}},warn)):null
   );
 }
-function CalcQuestion({q,answer,onAnswer,isReviewed,isPractice,isExamMode,onViz}){
+function CalcQuestion({q,answer,onAnswer,isReviewed,isPractice,isExamMode,onViz,onCheck,checkState,checkable=true}){
   const[postupak,setPostupak]=useState("");
   const inpRef=React.useRef(null);
   function insSym(sym){const el=inpRef.current;if(!el){onAnswer((answer||"")+sym);return;}const st=el.selectionStart??(answer||"").length,en=el.selectionEnd??st;const nv=(answer||"").slice(0,st)+sym+(answer||"").slice(en);onAnswer(nv);requestAnimationFrame(()=>{try{el.focus();el.setSelectionRange(st+sym.length,st+sym.length);}catch(e){}});}
@@ -195,7 +196,7 @@ function CalcQuestion({q,answer,onAnswer,isReviewed,isPractice,isExamMode,onViz}
 
   useEffect(()=>{
     setPostupak("");setAiState("idle");setAiResult(null);
-    setShowSolution(false);setChecked(false);
+    setShowSolution(false);setChecked(typeof q._ok==="boolean");
   },[q.id]);
 
   const needsFinalAnswer=q.type==="num"||q.type==="calc"||q.type==="sa"||q.type==="pa";
@@ -204,16 +205,19 @@ function CalcQuestion({q,answer,onAnswer,isReviewed,isPractice,isExamMode,onViz}
   function handleCheck(){
     // 2.2: CAS se ucitava tek na provjeru; kad stigne, ponovo ocijeni.
     __ensureNerdamer().then(function(nd){ if(nd) _bumpNd(function(x){ return x+1; }); });
-    setChecked(true);
-    if(finalCorrect===true) window._playSound?.("correct");
-    else if(finalCorrect===false) window._playSound?.("wrong");
+    const apply=result=>{
+      setChecked(true);
+      if(result===true) window._playSound?.("correct");
+      else if(result===false) window._playSound?.("wrong");
+    };
+    if(onCheck) onCheck(q,apply); else apply(finalCorrect);
   }
 
   async function runAiGrade(){
     if(!IS_PRO){setShowUpgrade(true);return;}
     if(!postupak.trim()||postupak.trim().length<10) return;
     setAiState("loading");
-    const refAnswer=q.steps?q.steps.join("\n"):(q.sol.ex||q.sol.ans||"");
+    const refAnswer=q.steps?q.steps.map(s=>s&&s.txt?s.txt:s).join("\n"):(q.sol?.ex||q.sol?.ans||"nije dostupan, procijeni samostalno");
     const prompt=`Ti si profesor matematike za državnu maturu (osnovna razina B) u Hrvatskoj.
 Ocijeni učenikov POSTUPAK rješavanja matematičkog zadatka.
 
@@ -224,7 +228,7 @@ ${refAnswer}
 
 Učenikov postupak:
 "${postupak}"
-${needsFinalAnswer?`Učenikov konačni odgovor: ${answer||"(nije upisao)"}  Točan odgovor: ${q.sol.ans}`:""}
+${needsFinalAnswer?`Učenikov konačni odgovor: ${answer||"(nije upisao)"}  Točan odgovor: ${q.sol?.ans||"nije dostupan"}`:""}
 
 Ocijeni postupak i vrati ISKLJUČIVO JSON (bez markdown backtickova):
 {
@@ -282,11 +286,12 @@ Ocijeni postupak i vrati ISKLJUČIVO JSON (bez markdown backtickova):
             disabled:checked||isReviewed,
             onChange:ev=>onAnswer(ev.target.value)
           }),
-          !checked&&!isReviewed&&hasAns(answer)&&e("button",{
+          !checked&&!isReviewed&&checkable&&!(isExamMode&&!q.sol)&&hasAns(answer)&&e("button",{
             className:"btn btn-chk",
             style:{padding:"10px 18px",flexShrink:0},
+            disabled:!!checkState?.busy,
             onClick:handleCheck
-          },"\u2713 Provjeri odgovor")
+          },checkState?.busy?"Provjeravam…":"\u2713 Provjeri odgovor")
         ),
         (checked||isReviewed)&&finalCorrect!==null&&e(FeedbackBox,{
           q,a:answer,rev:true,elapsed:0,avgTime:null
@@ -352,7 +357,7 @@ Ocijeni postupak i vrati ISKLJUČIVO JSON (bez markdown backtickova):
       })(),
 
       // Standardno rješenje  -  skriveno u examMode
-      !isExamMode&&e("div",null,
+      !isExamMode&&q.sol&&e("div",null,
         e("button",{
           className:"ah-toggle-btn",
           onClick:()=>setShowSolution(s=>!s),
@@ -391,6 +396,13 @@ function FeedbackBox({q,a,rev,elapsed,avgTime}){
             :e("span",{style:{color:"var(--muted)"}},"u prosjeku")
       )
     );
+  }
+
+  // Provjera s poslužitelja bez rješenja: samo točno ili netočno.
+  if(!q.sol){
+    const verdict=chk(q,a);
+    return typeof verdict==="boolean"?e("div",{className:"fb "+(verdict?"ok":"bad"),style:{marginTop:12}},
+      e("div",{className:"fbtitle"},verdict?"✓ Točno!":"✗ Netočno"),timingBadge()):null;
   }
 
   // SA pitanja  -  samo timing, bez točno/netočno

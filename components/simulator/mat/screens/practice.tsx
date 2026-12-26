@@ -4,7 +4,7 @@
    Vjezbanje izvan ispita: AI zadaci (CAS provjera), filtar po temama, pogreske i adaptivni trening. */
 import React from 'react';
 import { DS, IS_PRO, TOPIC_LABELS, __MAT } from '../core/state';
-import { EXAMS, isExamLocked } from '../core/exams';
+import { EXAMS, isPracticeOpen } from '../core/exams';
 import { __AI_LAST_ERR, __aiPost, __ensureNerdamer, __imgKey } from '../core/runtime';
 import { renderOptContent, renderQText } from '../core/mathText';
 import { LL, TBDG, TLBL } from '../core/ui';
@@ -248,7 +248,7 @@ function TopicFilterScreen({onStart,onBack}){
   // Ponudi samo godine/rokove/razine iz ispita koje korisnik stvarno moze dobiti. Zakljucan
   // ispit nikad ne dobije pitanja (loadExam ih drzi u __EXAM_ONLY), pa bi free korisnik biranjem
   // npr. 2024. dobio "0 — Nema pitanja za odabrane filtere" i onemogucen gumb: mrtva opcija.
-  const AVAIL_EXAMS=Object.values(EXAMS).filter(ex=>!isExamLocked(ex.key));
+  const AVAIL_EXAMS=Object.values(EXAMS).filter(ex=>isPracticeOpen(ex.key));
   const ALL_YEARS=[...new Set(AVAIL_EXAMS.map(ex=>ex.year))].sort((a,b)=>b-a);
   // Isto vrijedi za rok i razinu. Fallback na puni popis dok katalog jos nije stigao —
   // inace bi filtar u praznom stanju ostao bez ijednog chipa.
@@ -281,7 +281,7 @@ function TopicFilterScreen({onStart,onBack}){
   const matchingQs=React.useMemo(()=>{
     const qs=[];
     Object.values(EXAMS).forEach(exam=>{
-      if(isExamLocked(exam.key)) return; // zakljucan ispit ne ulazi u tematsku sesiju
+      if(!isPracticeOpen(exam.key)) return; // zakljucan ispit ne ulazi u tematsku sesiju
       if(!selYears.has(exam.year)) return;
       if(!selSeasons.has(exam.season)) return;
       if(!selRazine.has(exam.razina)) return;

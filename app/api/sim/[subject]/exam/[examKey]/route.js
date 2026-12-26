@@ -11,6 +11,7 @@ import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@
 import {
   FREE_EXAM_FETCH_LIMIT,
   FREE_EXAM_FETCH_WINDOW_MS,
+  OFFICIAL_SUBJECTS,
 } from '@/lib/exam-secrets/grade-policy'
 
 export const dynamic = 'force-dynamic'
@@ -105,7 +106,7 @@ export async function GET(request, { params } = {}) {
   let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
   let keys = 'none'
   let awaitingSubmission = false
-  if (paid && mode === 'practice' && ['eng', 'soc'].includes(subject)) {
+  if (paid && mode === 'practice' && OFFICIAL_SUBJECTS.includes(subject)) {
     const allowed = asKeySet(adapter.allowedExamKeys(tier))
     const permitted = allowed === null || allowed.has(examKey)
     // Rješenja u vježbi tek nakon prve predaje ovog ispita, na svim planovima.

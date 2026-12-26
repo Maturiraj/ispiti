@@ -94,7 +94,8 @@ function GraphInput({q,answer,onAnswer,isReviewed,isPractice}){
     return correct>=Math.max(2,required.length-1);
   };
 
-  const isCorrect=checked||isReviewed?checkCorrect():null;
+  // Bez referentnih točaka (rješenje nije otvoreno) nema ni provjere ni rješenja.
+  const isCorrect=q.graphRef&&(checked||isReviewed)?checkCorrect():null;
 
   const placeholderText=isParabola
     ?"tjeme: 0,2 ;  točka: -1,3 ;  točka: 1,3"
@@ -132,7 +133,7 @@ function GraphInput({q,answer,onAnswer,isReviewed,isPractice}){
       }),
 
       // Provjeri gumb
-      !checked&&!isReviewed&&userPoints.length>=2&&e("button",{
+      !checked&&!isReviewed&&q.graphRef&&userPoints.length>=2&&e("button",{
         className:"btn btn-chk",
         style:{marginTop:8,padding:"10px 18px"},
         onClick:()=>{setChecked(true); window._playSound?.(isCorrect?"correct":"wrong");}
@@ -163,7 +164,7 @@ function GraphInput({q,answer,onAnswer,isReviewed,isPractice}){
     ),
 
     // Standardno rješenje s točnim grafom
-    e("div",null,
+    (q.graphRef||q.sol)&&e("div",null,
       e("button",{
         className:"ah-toggle-btn",
         onClick:()=>setShowSolution(s=>!s),

@@ -2,8 +2,7 @@
 'use client';
 /* 5.3: izdvojeno iz components/simulator/MatEngineCore.tsx bez promjene ponasanja.
    Napredak ucenika: postotak -> ocjena, XP po ispitu i dnevni niz (streak). */
-export function grade(p){return p>=85?5:p>=70?4:p>=55?3:p>=40?2:1}
-export function calcXpGain(pct,total){return Math.round(pct*0.5+total*2+(pct>=70?20:0))}
+export { matGrade as grade, matXpGain as calcXpGain } from '@/lib/mat-grading';
 export function updateStreak(prev){
   const today=new Date().toLocaleDateString("hr");
   if(prev.lastLogin===today) return prev;

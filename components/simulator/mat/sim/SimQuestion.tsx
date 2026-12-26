@@ -9,7 +9,7 @@
    Stanje ostaje u Sim-u i stize propsima — nista se ne duplira. JSX, klase,
    stilovi i stringovi prepisani su doslovno iz Sim-a. */
 import React from 'react';
-import { IS_PRO, TOPIC_LABELS } from '../core/state';
+import { IS_PRO, AWAITING_NOTE, TOPIC_LABELS } from '../core/state';
 import { renderOptText, renderQText, FormulaBlock, renderOptContent } from '../core/mathText';
 import { TLBL, LL } from '../core/ui';
 import { chk, hasAns } from '../core/grading';
@@ -24,7 +24,7 @@ const{createElement:e,Fragment}=React;
 // medusobno iskljucivi, pa se u karticu i dalje renderira tocno jedan blok.
 export function AnswerInput({
   q,a,correct,isRev,done,practice,examMode,elim,setElim,fbAnim,
-  setAnswers,setShownAnswers,workspaceRef,setScratchOpen,onAnswerCb,setVizOpen
+  setAnswers,setShownAnswers,workspaceRef,setScratchOpen,onAnswerCb,setVizOpen,onCheck,checkState,checkable
 }){
   return e(Fragment,null,
           // === OPCIJE ZA MC ===
@@ -36,7 +36,7 @@ export function AnswerInput({
                 if(a===letter) cls+=" sel";
                 if((isRev||(!practice&&done))&&a===letter&&correct===true) cls=" opt ok";
                 if((isRev||(!practice&&done))&&a===letter&&correct===false) cls=" opt bad";
-                if((isRev||(!practice&&done))&&letter===q.sol.cl) cls=(cls.includes("bad")?" opt bad":" opt ok");
+                if((isRev||(!practice&&done))&&letter===q.sol?.cl) cls=(cls.includes("bad")?" opt bad":" opt ok");
                 const isElim=!!(elim[q.id]&&elim[q.id][letter]);
                 if(isElim&&!(isRev||done)) cls+=" elim";
                 if(fbAnim&&fbAnim.qid===q.id&&a===letter) cls+=fbAnim.ok?" fb-ok":" fb-wrong";
@@ -77,7 +77,7 @@ export function AnswerInput({
               isReviewed:isRev||done,
               isPractice:practice,
               isExamMode:examMode,
-              onViz:setVizOpen
+              onViz:setVizOpen,onCheck,checkState,checkable
             })
   );
 }
@@ -92,7 +92,7 @@ export function QuestionPanel({
   selfExpl,setSelfExpl,errorTags,setErrorTags,onPracticeSimilar,
   scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspaceRef,setSpAsk,
   speaking,speakQ,readMode,setReadMode,hlMode,setHlMode,renderHL,fontScale,setFontScale,
-  isBookmarked,toggleBookmark,setZoomFig,setVizOpen,_ghost,_weakByTopic
+  isBookmarked,toggleBookmark,setZoomFig,setVizOpen,_ghost,_weakByTopic,onCheck,checkState,checkable
 }){
   return e("div",null,
         // Progress
@@ -110,6 +110,10 @@ export function QuestionPanel({
         examMode&&e("div",{className:"exam-mode-banner"},
           "⏱ Simulacija ispita · uvjeti kao na maturi · dopušteno: kalkulator + papir · bez povratne informacije do kraja"
         ),
+
+        practice&&exam._awaiting&&e("div",{className:"exam-mode-banner",role:"note"},AWAITING_NOTE),
+        practice&&exam._server&&!exam._awaiting&&!q.sol&&e("div",{className:"exam-mode-banner",role:"note"},
+          "Besplatno vježbanje obuhvaća prva "+QSX.length+" zadatka. Rješenja i postupak dio su Standard plana."),
 
         e("div",{ref:qcardRef,className:"qcard",style:{borderLeft:examMode?"none":"3px solid "+topicColor(q.topic)}},
           !examMode&&e("div",{style:{display:"flex",gap:2,marginBottom:16,height:6,padding:"0 1px"}},QSX.map(function(qq,qi){var ans=hasAns(answers[qq.id]);return e("div",{key:qi,onClick:function(){goTo(qi);},title:examMode?String(qi+1):(qi+1)+". "+(TOPIC_LABELS[qq.topic]||qq.topic),style:{flex:1,minWidth:0,borderRadius:2,cursor:"pointer",background:examMode?"var(--bdr2)":topicColor(qq.topic),opacity:qi===cur?1:(ans?0.85:0.26),boxShadow:qi===cur?"0 0 0 2px var(--text)":"none",transition:"opacity .2s"}});})),
@@ -225,7 +229,7 @@ export function QuestionPanel({
           // Sim 3/4: unos odgovora po tipu pitanja zivi u AnswerInput (MC opcije,
           // radni prostor uz MC i zadaci s postupkom).
           e(AnswerInput,{q,a,correct,isRev,done,practice,examMode,elim,setElim,fbAnim,
-            setAnswers,setShownAnswers,workspaceRef,setScratchOpen,onAnswerCb,setVizOpen}),
+            setAnswers,setShownAnswers,workspaceRef,setScratchOpen,onAnswerCb,setVizOpen,onCheck,checkState,checkable}),
 
           // AI profesor — direktan ulaz (prefill pitanja + Asistent tab)
           !examMode&&(()=>{ var _qt=[q.q,q.text,q.question,q.context,q.prompt,q.stem].filter(Boolean).join(" ").replace(/\s+/g," ").trim();
@@ -242,7 +246,7 @@ export function QuestionPanel({
           // U examMode  -  ništa do završetka ispita
           q.type==="mc"&&!examMode&&(()=>{
             const showFeedback=practice&&isRev;
-            const showHelper=hasAns(a)||done||isRev;
+            const showHelper=!!q.sol&&(hasAns(a)||done||isRev);
             if(!showFeedback&&!showHelper) return null;
             const hist=(userData?.history||[]);
             const avgT=(()=>{
@@ -270,7 +274,7 @@ export function QuestionPanel({
             const peeked=!!formulaPeek[q.id];
             return e("div",{className:"study-aids"},
               postupak&&e("button",{className:"aid-btn",onClick:()=>setFormulaPeek(p=>({...p,[q.id]:!p[q.id]}))},peeked?"\uD83D\uDCD0 Sakrij formulu":"\uD83D\uDCD0 Klju\u010dna formula"),
-              e("button",{className:"aid-btn",onClick:showSolvedExample},"\uD83D\uDCD6 Rije\u0161en sli\u010dan primjer"),
+              q.sol&&e("button",{className:"aid-btn",onClick:showSolvedExample},"\uD83D\uDCD6 Rije\u0161en sli\u010dan primjer"),
               peeked&&postupak&&e("div",{className:"formula-peek"},renderOptText(String(postupak.txt).replace(/^Sa\u017eetak postupka:\s*/i,""))));
           })(),
           practice&&!isRev&&helpOpen&&q.steps&&q.steps.length>0&&(()=>{
@@ -292,23 +296,24 @@ export function QuestionPanel({
           })(),
 
           // CONFIDENCE CHECK (vježba, MC, prije provjere)
-          practice&&!isRev&&q.type==="mc"&&hasAns(a)&&e("div",{style:{marginTop:12,display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}},
+          practice&&!isRev&&checkable&&q.type==="mc"&&hasAns(a)&&e("div",{style:{marginTop:12,display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}},
             e("span",{style:{fontSize:11.5,fontWeight:600,color:"var(--muted)"}},"Koliko si siguran/na?"),
             [["2","😎 Siguran"],["1","🤔 Nisam siguran"],["0","😬 Pogađam"]].map(([v,lbl])=>
               e("button",{key:v,onClick:()=>setConf(p=>({...p,[q.id]:+v})),
                 className:"pill"+(conf[q.id]===+v?" pill-blue":"")},lbl))),
 
+          checkState?.msg&&checkState.qid===q.id&&e("div",{role:"alert",style:{marginTop:12,fontSize:12.5,color:"var(--red)"}},checkState.msg),
+
           // NAV GUMBI
           e("div",{className:"qnav"},
             e("button",{className:"btn btn-g",disabled:cur===0,onClick:()=>goTo(cur-1)},"← Prethodni"),
             // "Provjeri" gumb SAMO za MC u vježba modu
-            practice&&!isRev&&q.type==="mc"&&hasAns(a)&&e("button",{className:"btn btn-chk",onClick:()=>{
+            practice&&!isRev&&checkable&&q.type==="mc"&&hasAns(a)&&e("button",{className:"btn btn-chk",disabled:!!checkState?.busy,onClick:()=>onCheck(q,result=>{
               setRev(p=>({...p,[q.id]:true}));
-              const result=chk(q,a);
               registerCheck(q,result);
               if(result===true)window._playSound?.("correct");
               else if(result===false)window._playSound?.("wrong");
-            }},"✓ Provjeri odgovor"),
+            })},checkState?.busy?"Provjeravam…":"✓ Provjeri odgovor"),
             cur<QSX.length-1
               ?e("button",{className:"btn btn-blue",onClick:()=>goTo(cur+1)},"Sljedeći →")
               :e("button",{className:"btn btn-gold",onClick:()=>setShowReview(true)},"Završi ispit ✓")

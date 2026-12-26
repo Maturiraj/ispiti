@@ -1,6 +1,6 @@
 // @ts-nocheck
 'use client';
-/* Platform entry. Route: const { qs, qImages } = await import('@/content/simulator/mat/exams/<key>.mjs');
+/* Platform entry: const { qs, qImages } = await fetchExam(key, 'exam'); // mat/core/official
    <MatEngine examKey={key} qs={qs} qImages={qImages} duration={durationSec} onDone={...} onExit={...} /> */
 import React from 'react';
 import { Sim, ErrorBoundary, __setQImages } from './MatEngineCore';
@@ -22,11 +22,11 @@ function useEngineStyles() {
   }, []);
 }
 
-export function MatEngine({ examKey, qs, qImages = {}, duration = 10800, onExit, onDone, userData }) {
+export function MatEngine({ examKey, qs, qImages = {}, duration = 10800, onExit, onDone, userData, server = false }) {
   useEngineStyles();
   __setQImages(qImages);
   const e = React.createElement;
-  const exam = { key: examKey, qs: (qs || []).filter((q) => !q._META), duration };
+  const exam = { key: examKey, qs: (qs || []).filter((q) => !q._META), duration, _server: server };
   return e(ErrorBoundary, null, e(Sim, {
     exam, examMode: true, practice: false,
     onExit: onExit || (() => {}), onDone: onDone || (() => {}), userData: userData || {},

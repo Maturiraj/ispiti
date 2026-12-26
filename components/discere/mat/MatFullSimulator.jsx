@@ -11,18 +11,31 @@
 //   here → engine : window.__DISCERE_HYDRATE__ (+ DISCERE_HYDRATE event) and DISCERE_CONFIG {isPro}
 //
 // Data (2.1): the engine's EXAMS/Q_IMAGES were externalized at build. Ovdje se engineu šalje
-// samo katalog iz index.json + loader; pitanja se dohvaćaju na zahtjev (loadExam), a cross-exam
-// modovi kroz loadAllExams uz progress bar. Ulaz više ne čeka svih 70 ispita (7 MB).
+// samo katalog iz index.json + loader. Pitanja daje poslužitelj po ispitu i načinu rada
+// (GET /api/sim/mat/exam/<key>), rješenja tek nakon prve predaje ispita, a službene ispite
+// ocjenjuje i zapisuje POST /api/sim/mat/grade (ADR-001). U pregledniku se ocjenjuju samo
+// uvezeni ispiti i vježbe složene iz otvorenih zadataka.
 import { useEffect, useRef, useState, createElement as h, Fragment } from 'react';
 import { useRouter } from 'next/navigation';
 import { allowedExamKeys } from '@/lib/discere-access';
 import { loadSimState, saveSimState } from '@/lib/discere-sim-state';
 import { saveSimResult } from '@/lib/sim-progress';
+import { createClient } from '@/lib/supabase';
 import { isPaidTier, isProTier } from '@/lib/billing/getEffectiveTier';
 import { PLANS, upgradeOffer } from '@/lib/billing/plans';
 // Oznake tema (slug → ljudski naziv) — isti izvor koji engine koristi u svojim ekranima.
 // Povijest ispita nosi samo slugove ("anal"), pa bi savjet inače ispisao sirovi ključ.
 import { TOPIC_LABELS } from '@/components/simulator/mat/core/state';
+
+// Ispiti koje je ovaj korisnik službeno predao: samo iz njih se slažu vježbe s rješenjima.
+// null = popis nije dostupan, pa o svakom ispitu odlučuje poslužitelj pri dohvatu.
+async function submittedExams() {
+  try {
+    const { data, error } = await createClient().from('sim_progress').select('exam_key')
+      .eq('subject', 'mat').eq('source', 'ispit').eq('exam_mode', true).eq('verified', true);
+    return error || !Array.isArray(data) ? null : data.map((row) => row.exam_key);
+  } catch { return null; }
+}
 
 const REAL_EXAM = /^\d{4}_[a-zšđčćž]+_[AB]$/; // skip virtual/practice sessions for sim_progress
 
@@ -88,16 +101,15 @@ export default function MatFullSimulator({ tier = 'free' }) {
     let cancelled = false;
     (async () => {
       try {
-        const [core, loadersMod, indexMod, summaryMod] = await Promise.all([
+        const [core, official, indexMod, summaryMod] = await Promise.all([
           import('@/components/simulator/MatEngineCore'),
-          import('@/content/simulator/mat/exam-loaders'),
+          import('@/components/simulator/mat/core/official'),
           import('@/content/simulator/mat/index.json'),
           import('@/content/simulator/mat/summary.json'),
         ]);
         // 2.2: nerdamer (436 KB) se više ne učitava unaprijed — engine ga traži tek kad
         // korisnik otvori kalkulator/solver ili provjeri odgovor.
         if (typeof window !== 'undefined') window.__MAT_ENSURE_NERDAMER__ = ensureNerdamer;
-        const { examLoaders } = loadersMod;
         const index = indexMod.default || indexMod;
         const summary = summaryMod.default || summaryMod;
         if (cancelled) return;
@@ -113,7 +125,10 @@ export default function MatFullSimulator({ tier = 'free' }) {
         }));
 
         // saved cross-device state (Supabase) → hydrate engine before App mounts
-        const saved = await loadSimState('mat');
+        // besplatan plan rješenja u vježbi ne dobiva, pa popis predanih ispita ne treba
+        const [saved, submitted] = await Promise.all([
+          loadSimState('mat'), isPaidTier(tier) ? submittedExams() : [],
+        ]);
         if (cancelled) return;
 
         // isPaidTier odlučuje i o coach savjetima: analiza po temama je Standard,
@@ -122,8 +137,9 @@ export default function MatFullSimulator({ tier = 'free' }) {
         if (typeof window !== 'undefined') window.__DISCERE_HYDRATE__ = saved;
 
         coreRef.current = core;
-        core.__setExamLoader((key) => (examLoaders[key] ? examLoaders[key]() : Promise.resolve(null)));
+        core.__setExamLoader(official.fetchExam);
         core.__setExamCatalog(catalog);
+        core.__setSubmittedExams(submitted);
         // Meta-sažetak (summary.json, ~175 KB): po ispitu {id, topic, type, points, img} bez
         // ijednog znaka sadržaja. Home (Trening dana, spremnost, pokrivenost tema) računa iz
         // njega, pa više ne dovlači 70 exam chunkova (~7 MB) u pozadini. Sadržaja u njemu
@@ -320,7 +336,10 @@ function setupBridge(saved, router, paid) {
 // spremati u povijest, ali roditeljski dashboard/analiza grešaka do tada nemaju
 // per-answer podatke — nije riješeno ovom promjenom.
 function flushAttempt(hRec) {
-  if (!hRec || !REAL_EXAM.test(hRec.examKey || '')) return; // skip virtual/practice sessions
+  // Službene ispite i vježbe zapisuje poslužitelj. Preglednik upisuje samo vježbu koju
+  // poslužitelj nije zabilježio, kao nepotvrđen zapis s istim attemptId.
+  if (!hRec || !REAL_EXAM.test(hRec.examKey || '')) return;
+  if (hRec.mode === 'simulacija' || hRec.serverSaved !== false) return;
   const qTimes = hRec.qTimes || {};
   saveSimResult({
     examKey: hRec.examKey,
@@ -335,6 +354,7 @@ function flushAttempt(hRec) {
     examMode: hRec.mode === 'simulacija',
     topic_breakdown: hRec.topic_breakdown || {},
     errorTags: normalizeErrorTags(hRec.errorTags),
+    attemptId: hRec.attemptId,
   }, durationSec(hRec, qTimes));
 }
 

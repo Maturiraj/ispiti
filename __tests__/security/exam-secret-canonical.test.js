@@ -456,12 +456,12 @@ describe('registry — canonical predmeti i stubovi', () => {
     expect(registry.getAdapter('soc')).toBeTruthy()
   })
 
-  it('mat i hrv su registrirani kao stubovi — loadPublic null, dakle 404', async () => {
+  it('hrv je registriran kao stub — loadPublic null, dakle 404', async () => {
     const registry = await import('@/lib/exam-secrets/registry')
     registry.resetRegistry()
     registry.registerBuiltInSubjects()
 
-    for (const subject of ['mat', 'hrv']) {
+    for (const subject of ['hrv']) {
       const adapter = registry.getAdapter(subject)
       expect(adapter, subject).toBeTruthy()
       await expect(adapter.loadPublic('2024_ljeto')).resolves.toBeNull()

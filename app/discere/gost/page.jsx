@@ -5,6 +5,7 @@ import { getDiscereSubject } from '@/lib/discere/subject-registry'
 import { redirect } from 'next/navigation'
 import { NAV_PATHS, signInPath } from '@/components/layout/navigation'
 import nav from '@/components/layout/Nav.module.css'
+import { StaticFigure } from '@/components/simulator/mat/viz/static-figure'
 import GuestExam from './GuestExam'
 import styles from './guest.module.css'
 
@@ -20,11 +21,9 @@ export default async function Page({searchParams}) {
   const active = latestSummer(rows)
   const figures = {}
   if (active && subject === 'mat') {
-    const {examLoaders} = await import('@/content/simulator/mat/exam-loaders')
-    const {qImages} = await examLoaders[active]()
-    for (const [id, Figure] of Object.entries(qImages)) {
-      if (id.startsWith(active+'__')) figures[id.slice(active.length+2)] = <Figure />
-    }
+    const {matAdapter} = await import('@/lib/exam-secrets/subjects/mat')
+    const {qs} = await matAdapter.loadPublic(active)
+    for (const {id, figure} of qs) if (figure) figures[id] = <StaticFigure svg={figure} />
   }
   const login = signInPath(subject ? getDiscereSubject(subject).route : '/discere/gost')
   return <>

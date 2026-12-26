@@ -7,7 +7,7 @@
    zatvaranje predaje kao onClose / onResume, a predaja ispita kao finishExam.
    JSX, klase, stilovi i stringovi prepisani su doslovno iz Sim-a. */
 import React from 'react';
-import { __rk, TOPIC_LABELS } from '../core/state';
+import { __rk, AWAITING_NOTE, TOPIC_LABELS } from '../core/state';
 import { renderOptText, renderQText } from '../core/mathText';
 import { chk, hasAns } from '../core/grading';
 import { grade } from '../core/progress';
@@ -40,6 +40,32 @@ export function PauseOverlay({timerDur,onResume}){
         e("div",{style:{fontFamily:"var(--fh)",fontSize:24,marginBottom:6}},"Pauzirano"),
         e("div",{style:{fontSize:13,color:"var(--muted)",marginBottom:18}},timerDur?"Vrijeme je zaustavljeno. Predahni i nastavi kad bude\u0161 spreman/na.":"Predahni i nastavi kad bude\u0161 spreman/na."),
         e("button",{className:"btn btn-blue",style:{padding:"11px 26px",fontSize:15},onClick:onResume},"\u25b6 Nastavi")));
+}
+
+// Predaja sluzbenog ispita: slanje, cekanje razmaka i neuspjeh uz sacuvane odgovore.
+export function SubmitOverlay({submit,canReturn,onRetry,onReturn,onExit}){
+  const failed=submit.state==="error";
+  return e("div",{className:"pause-overlay"},
+      e("div",{className:"pause-card",role:failed?"alert":"status"},
+        e("div",{style:{fontFamily:"var(--fh)",fontSize:22,marginBottom:8}},failed?"Ispit još nije predan":"Predajem ispit…"),
+        e("div",{style:{fontSize:13,color:"var(--muted)",lineHeight:1.6,marginBottom:failed?18:0}},
+          failed?submit.msg:submit.state==="wait"?"Predaja se automatski ponavlja za "+submit.sec+" s. Odgovori su sačuvani.":"Odgovori su sačuvani. Ne zatvaraj stranicu."),
+        failed&&e("div",{style:{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}},
+          e("button",{className:"btn btn-blue",onClick:onRetry},"↻ Pokušaj ponovno"),
+          canReturn&&e("button",{className:"btn btn-g",onClick:onReturn},"Natrag na zadatke"),
+          e("button",{className:"btn btn-g",onClick:onExit},"Izađi"))));
+}
+
+// Vjezba prije prve sluzbene predaje: samo zbroj, bez ishoda po zadatku.
+export function PracticeSummary({summary,onExit,onHome}){
+  return e("div",{style:{maxWidth:420,margin:"0 auto",padding:"60px 20px",textAlign:"center"}},
+      e("div",{style:{fontFamily:"var(--fh)",fontSize:24,marginBottom:10}},"Vježba je završena"),
+      Number.isFinite(summary.pct)&&e("div",{style:{fontSize:16,fontWeight:700,marginBottom:10}},
+        summary.pct+" % · Ocjena "+summary.grade+" · "+summary.cor+"/"+summary.total+" točno"),
+      e("p",{role:"note",style:{fontSize:13,color:"var(--muted)",lineHeight:1.6,marginBottom:20}},AWAITING_NOTE),
+      e("div",{style:{display:"flex",gap:8,justifyContent:"center"}},
+        e("button",{className:"btn btn-blue",onClick:onExit},"← Natrag"),
+        onHome&&e("button",{className:"btn btn-g",onClick:onHome},"Početna")));
 }
 
 // Pregled prije predaje: neodgovoreni, oznaceni i projicirana ocjena.

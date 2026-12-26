@@ -16,6 +16,7 @@ import {
   GRADE_DAILY_BUDGET,
   GRADE_MIN_INTERVAL_MS,
   GRADE_PRACTICE_BUDGET,
+  OFFICIAL_SUBJECTS,
   budgetSlots,
 } from '@/lib/exam-secrets/grade-policy'
 
@@ -618,7 +619,7 @@ export async function POST(request, { params } = {}) {
 
   function attachReview(result, secrets, ids = questionIds) {
     result.officialAnswers = officialAnswers(result.scores, secrets)
-    if (!paid || !['eng', 'soc'].includes(subject)) return
+    if (!paid || !OFFICIAL_SUBJECTS.includes(subject)) return
     const allowed = adapter.allowedExamKeys(tier)
     if (allowed && !new Set(allowed).has(examKey)) return
     result.details = Object.fromEntries(ids.map(id => [id, Object.fromEntries(
@@ -648,7 +649,7 @@ export async function POST(request, { params } = {}) {
   // instanci. Dvotočka je izvan skupa dopuštenih klijentskih identifikatora.
   const officialId = 'exam:' + subject + ':' + examKey
   if (examMode) submission.attemptId = officialId
-  if (!examMode && (!paid || body.checkOnly === true) && (subject === 'eng' || subject === 'soc')) {
+  if (!examMode && (!paid || body.checkOnly === true) && OFFICIAL_SUBJECTS.includes(subject)) {
     const limit = await checkRateLimit(user.id, 'sim-preview:' + subject, 1000)
     if (limit.limited) return fail('Pričekaj prije sljedeće provjere.', 429)
     const single = body.checkOnly === true
