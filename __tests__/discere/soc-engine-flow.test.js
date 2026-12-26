@@ -107,6 +107,9 @@ function boot({ embedded = true, storage = null } = {}) {
   }
 }
 
+/** Gornja granica čekanja na opterećenom stroju; uvjet se provjerava čim je moguće. */
+const WAIT = { timeout: 4000, interval: 10 }
+
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms))
 
 /** Handshake roditelja, pa Home. */
@@ -478,10 +481,13 @@ describe('soc engine — nacrt preživljava osvježavanje (ODLUKA 6)', () => {
     await start(ctx, { tier: 'free', isPro: false, allowed: ['2025_ljeto'], lockResults: true })
     await openExamRow(ctx)
     ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, exam: envelope({ withKeys: false }) })
-    await tick()
+    await vi.waitFor(() => expect(ctx.find('.mode-card', 'Simulacija mature')).toBeTruthy(), WAIT)
     ctx.click(ctx.find('.mode-card', 'Simulacija mature'), 'simulacija')
-    await tick()
-    await tick()
+    await vi.waitFor(() => {
+      expect(ctx.of('DISCERE_SUBMIT').length).toBeGreaterThan(0)
+      expect(ctx.text()).toContain('Ocjenjujemo')
+    }, WAIT)
+    await tick() // eventualna dvostruka predaja mora stići prije provjere broja
 
     const submits = ctx.of('DISCERE_SUBMIT')
     expect(submits).toHaveLength(1)
@@ -495,9 +501,8 @@ describe('soc engine — nacrt preživljava osvježavanje (ODLUKA 6)', () => {
       retryAfterSec: 3,
       error: 'Predaja je moguća svakih 60 s.',
     })
-    await tick()
+    await vi.waitFor(() => expect(ctx.text()).toContain('Predaja je moguća svakih 60 s.'), WAIT)
 
-    expect(ctx.text()).toContain('Predaja je moguća svakih 60 s.')
     expect(ctx.text()).toContain('3 s')
     expect(ctx.find('button', 'Pokušaj ponovno')).toBeTruthy()
     // Bez ključeva rezultat ne postoji, pa se povijest NE smije napisati…
@@ -510,15 +515,17 @@ describe('soc engine — nacrt preživljava osvježavanje (ODLUKA 6)', () => {
 describe('soc engine — standalone otvaranje je fail-closed', () => {
   it('bez roditelja nema ispita, ali ni praznog ekrana', async () => {
     const ctx = boot({ embedded: false })
-    await tick(250) // standalone boot ide preko setTimeout(boot, 150)
-
-    expect(ctx.text()).toContain('Dostupni ispiti')
+    // Standalone boot ide preko setTimeout(boot, 150).
+    await vi.waitFor(() => expect(ctx.text()).toContain('Dostupni ispiti'), WAIT)
     expect(ctx.text()).toContain('otvara kroz aplikaciju')
 
+    // Početni ekran ima sličan tekst, pa se čeka da se on zamijeni ekranom ispita.
     await openExamRow(ctx)
-    await tick()
-    // Nema kome poslati zahtjev → jasna poruka, a ne vječno „Učitavamo…“.
-    expect(ctx.text()).toContain('kroz aplikaciju')
+    await vi.waitFor(() => {
+      expect(ctx.text()).not.toContain('Dostupni ispiti')
+      // Nema kome poslati zahtjev → jasna poruka, a ne vječno „Učitavamo…“.
+      expect(ctx.text()).toContain('kroz aplikaciju')
+    }, WAIT)
     expect(ctx.doc.querySelector('.opt')).toBeNull()
   })
 })
