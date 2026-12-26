@@ -93,6 +93,10 @@ Jedinstveni indeks dopušta jedan takav ispit po učeniku, predmetu i roku. Pono
 iste predaje (isti `attemptId` i isti odgovori) vraća izvorni rezultat. Svaka druga predaja istog
 ispita ocjenjuje se kao vježba (`repeated`), bez novog zapisa i bez XP-a.
 
+**Bod svima.** Zadatke za koje je NCVVO bod priznao svim pristupnicima navodi
+`lib/exam-secrets/awarded.js`. Poslužitelj ih boduje kao točne i bez odgovora, a učenik nakon
+predaje uz njih vidi kratku napomenu. Njegov spremljeni odgovor ostaje nepromijenjen.
+
 **Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva
 samo ocjenu i bodove, bez rezultata po zadatku i službenih odgovora, i ne sprema se, pa u
 percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog

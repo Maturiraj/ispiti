@@ -1,4 +1,5 @@
 import { officialAnswers } from '@/lib/exam-secrets/official'
+import { noteAwarded, withAwarded } from '@/lib/exam-secrets/awarded'
 import { countUnanswered } from '@/lib/exam-secrets/complete'
 import { OFFICIAL_SUBJECTS, officialResult } from '@/lib/exam-secrets/official-result'
 import { createHash } from 'node:crypto'
@@ -587,7 +588,7 @@ export async function POST(request, { params } = {}) {
   const exam = await adapter.loadPublic(examKey)
   if (!exam) return fail('Ispit ne postoji.', 404)
 
-  const scoreAnswers = (qs, secrets, given) => adapter.score(qs, secrets, given, exam.meta)
+  const scoreAnswers = (qs, secrets, given) => adapter.score(qs, secrets, withAwarded(subject, examKey, secrets, given), exam.meta)
 
   const tier = normalizeTier(await getUserTier(user.id))
   const paid = isPaidTier(tier)
@@ -633,6 +634,11 @@ export async function POST(request, { params } = {}) {
   }
 
   function attachReview(result, secrets, ids = questionIds) {
+    addReview(result, secrets, ids)
+    noteAwarded(subject, examKey, result)
+  }
+
+  function addReview(result, secrets, ids) {
     result.officialAnswers = officialAnswers(result.scores, secrets)
     if (!paid || !OFFICIAL_SUBJECTS.includes(subject)) return
     const allowed = adapter.allowedExamKeys(tier)
