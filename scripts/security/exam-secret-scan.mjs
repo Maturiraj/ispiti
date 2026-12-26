@@ -529,6 +529,8 @@ export const isInAuthorScope = (relPosixPath, scopes) =>
  */
 export async function scanSecretKeys({ root = REPO_ROOT, rootDirs, keys } = {}) {
   const matchers = keys ? makeKeyMatchers(keys) : DEFAULT_MATCHERS
+  // `alt` je u javnom ispitu opis slike za čitače zaslona (vidi scanPublicExamPayloads).
+  const examMatchers = makeKeyMatchers(matchers.keys.filter((key) => key !== 'alt'))
   const files = {}
   let totalHits = 0
   const dirs = rootDirs ?? (await listScanRootDirs(root))
@@ -541,7 +543,7 @@ export async function scanSecretKeys({ root = REPO_ROOT, rootDirs, keys } = {}) 
         const rel = toPosix(path.relative(root, absPath))
         if (isSecretDataPath(rel) || isInAuthorScope(rel, authorScopes)) return
         const source = await readFile(absPath, 'utf8').catch(() => '')
-        const count = countSecretKeys(source, matchers)
+        const count = countSecretKeys(source, /^content\/[^/]+\/exams\/[^/]+\.json$/.test(rel) ? examMatchers : matchers)
         if (count === 0) return
         files[rel] = count
         totalHits += count

@@ -92,6 +92,14 @@ describe('oznaka izuzima samo ono što navodi', () => {
   })
 })
 
+it('`alt` se ne broji samo u javnom ispitu', async () => {
+  const exam = '{"q":"Pitanje","assets":[{"alt":"Karta"}]}'
+  const others = ['content/proba/exams/stari/e.json', 'content/proba/e.json', 'app/discere/e.json']
+  for (const file of ['content/proba/exams/e.json', ...others]) write(file, exam)
+  write('content/proba/exams/kljuc.json', '{"q":"Pitanje","alt":"Karta","sol":{"cl":"A"}}')
+  expect((await scanSecretKeys({ root })).files).toEqual({ ...Object.fromEntries(others.map(file => [file, 1])), 'content/proba/exams/kljuc.json': 2 })
+})
+
 describe('stvarni ispiti iz aplikacije', () => {
   it('svaki predmet: preneseni zadatak se prepoznaje', async () => {
     const subjects = await officialSubjects(process.cwd())

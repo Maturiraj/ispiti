@@ -215,6 +215,12 @@ Usporedba ne prepoznaje prepričan zadatak, vrlo kratko pitanje bez ponuđenih o
 zadatak predmeta čiji ispiti još nisu u aplikaciji. Za te predmete izvornost potvrđuje pregled
 nastavnika.
 
+### 6b. Opis slike u javnom ispitu
+
+U `content/<predmet>/exams/<key>.json` polje `alt` je opis slike za čitače zaslona, pa ga sloj B
+ondje ne broji. Svugdje drugdje, i za svaki drugi ključ, brojanje je isto kao prije. Opis ne smije
+odavati odgovor; to se provjerava pregledom slika pri uvozu ispita.
+
 ### 7. Regeneracijski lanci
 
 Ako predmet ima regeneracijski lanac (`colocate-svg.mjs`, `build-engine.mjs`, sociološki
