@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import vm from 'node:vm'
 import * as acorn from 'acorn'
-import { SOC_FREE_DEMO } from '@/lib/exam-secrets/free-policy'
+import socIndex from '@/lib/data/soc/exams-index.json'
 
 /**
  * ADR-001, Faza 2 — MOST ZA SOCIOLOGIJU (ODLUKA 7).
@@ -212,12 +212,32 @@ describe('SociologijaClient — dohvat ispita', () => {
     expect(done.total).toBe(EXAM_INDEX.length)
     expect(done.delivered).toBe(EXAM_INDEX.length - 1)
     expect(seen).toBe(EXAM_INDEX.length)
-    // Skupni dohvat ide s mode=exam — najuži mogući payload.
-    for (const call of fetchMock.mock.calls) expect(String(call[0])).toContain('mode=exam')
+    // Skupni dohvat plaćenih vježbi koristi practice.
+    for (const call of fetchMock.mock.calls) expect(String(call[0])).toContain('mode=practice')
   })
 })
 
 describe('SociologijaClient — predaja na ocjenjivanje', () => {
+  it('predaja ispita odbacuje raniji odgovor za vježbu, a vježba ne', async () => {
+    await mountClient()
+    const practiceLoads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('mode=practice')).length
+    const need = async (count) => {
+      fromFrame({ type: 'DISCERE_NEED_EXAM', key: EXAM_KEY, mode: 'practice' })
+      await vi.waitFor(() => expect(posted.filter(m => m.type === 'DISCERE_EXAMS')).toHaveLength(count))
+    }
+    const submit = async (attemptId, examMode) => {
+      fromFrame({ type: 'DISCERE_SUBMIT', examKey: EXAM_KEY, answers: {}, examMode, attemptId })
+      await vi.waitFor(() => expect(lastOfType('DISCERE_GRADE')?.attemptId).toBe(attemptId))
+    }
+    await need(1)
+    await submit('soc-attempt-vjezba', false)
+    await need(2)
+    expect(practiceLoads()).toBe(1)
+    await submit('soc-attempt-ispit', true)
+    await need(3)
+    expect(practiceLoads()).toBe(2)
+  })
+
   it('DISCERE_SUBMIT → POST /api/sim/soc/grade → DISCERE_GRADE', async () => {
     await mountClient()
     fromFrame({
@@ -413,7 +433,7 @@ describe('SociologijaClient — tier stiže nakon handshakea (utrka s planom)', 
     fromFrame({ type: 'DISCERE_READY' })
     await vi.waitFor(() => expect(lastOfType('DISCERE_BOOT')).toBeTruthy())
     expect(lastOfType('DISCERE_CONFIG')).toMatchObject({ tier: 'free', lockResults: true })
-    expect(lastOfType('DISCERE_CONFIG').allowed).toEqual(SOC_FREE_DEMO)
+    expect(lastOfType('DISCERE_CONFIG').allowed).toEqual(socIndex.map(exam => exam.key))
 
     await rerenderWith(view, AUTH({ isPaid: true }))
 
@@ -509,7 +529,7 @@ describe('engine — ODLUKA 7: iframe nikad ne zove mrežu za ispitne podatke', 
     expect(sim).toContain('socSubmitToParent(')
     // Lokalni izračun služi trenutnom prikazu; konačan rezultat je onaj iz
     // DISCERE_GRADE (finalize(result, true)), a povijest se piše točno jednom.
-    expect(sim).toContain('finalize(result,true)')
+    expect(sim).toContain('finalize(result,result.serverSaved!==false)')
     expect(sim).toContain('doneCalledRef')
     // Istek roka predaje sam od sebe.
     expect(sim).toContain('if(timedRun&&submitRef.current)submitRef.current();')
