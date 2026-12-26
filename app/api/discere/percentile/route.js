@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { computePercentile, bestPctByUser } from "@/lib/discere/percentile";
+import { computePercentile } from "@/lib/discere/percentile";
+import { officialResult } from "@/lib/exam-secrets/official-result";
 
 // GET /api/discere/percentile?subject=hrv&examKey=2025_ljeto_A&pct=72
 // → { n, percentile } — postotak maturanata s lošijim rezultatom na istom ispitu.
 // Vraća samo agregat: pojedinačni redovi ni user_id nikad ne izlaze iz rute.
+// Računa se samo iz zapisa koje je potvrdio poslužitelj; jedinstveni indeks jamči
+// jedan takav po učeniku i ispitu. Rezultat bez računa se ne sprema, pa ga ovdje nema.
 
-const WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
 const PAGE = 1000;
 const MAX_ROWS = 20000;
 const CACHE_HEADERS = { "Cache-Control": "private, max-age=300" };
+const NO_STORE = { "Cache-Control": "private, no-store" };
 const DIST_TTL_MS = 5 * 60 * 1000;
 const DIST_MAX_KEYS = 200;
 const RATE_MAX = 20;
@@ -84,10 +87,6 @@ export async function GET(req) {
 
     if (!dist) {
       const admin = createAdminClient();
-      const since = new Date(Date.now() - WINDOW_MS).toISOString();
-
-      // PostgREST nema distinct-on, pa se "jedan red po korisniku (najbolji pct)"
-      // računa u bestPctByUser; stranicanje jer je odgovor ograničen na ~1000 redova.
       const rows = [];
       for (let from = 0; from < MAX_ROWS; from += PAGE) {
         const { data, error } = await admin
@@ -95,8 +94,9 @@ export async function GET(req) {
           .select("user_id,pct")
           .eq("subject", subject)
           .eq("exam_key", examKey)
+          .eq("source", "ispit")
           .eq("exam_mode", true)
-          .gte("created_at", since)
+          .eq("verified", true)
           .order("id", { ascending: true })
           .range(from, from + PAGE - 1);
         if (error) throw error;
@@ -104,11 +104,15 @@ export async function GET(req) {
         if (data.length < PAGE) break;
       }
 
-      dist = bestPctByUser(rows);
+      dist = rows;
       writeDist(cacheKey, dist);
     }
 
-    return NextResponse.json(computePercentile(dist, pct), { headers: CACHE_HEADERS });
+    const { data: own, error } = await officialResult(supabase, user.id, subject, examKey, "pct");
+    if (error) throw error;
+    // Bez vlastitog zapisa odgovor vrijedi samo sada: rezultat se možda još sprema.
+    if (!own) return NextResponse.json({ n: dist.length, percentile: null }, { headers: NO_STORE });
+    return NextResponse.json(computePercentile(dist, own.pct), { headers: CACHE_HEADERS });
   } catch (err) {
     console.error("[discere/percentile]", err);
     return NextResponse.json({ error: "Percentil trenutačno nije dostupan." }, { status: 500 });

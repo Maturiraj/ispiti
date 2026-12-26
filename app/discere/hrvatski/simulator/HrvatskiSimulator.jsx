@@ -343,7 +343,9 @@ function App(){
     setVirtualExam({key:"daily_session",year:"Dnevni izazov",season:"session",label:"Dnevni izazov",qs:out});
     setScreen("vsession");window.scrollTo(0,0);
   }
+  // Vraća Promise<boolean>: je li rezultat potvrđeno spremljen.
   function onExamDone(result){
+    let saved=Promise.resolve(false);
     try{ trackEvent({name:'discere_exam_completed',meta:{subject:'hrv',examKey:result.examKey,pct:result.pct,grade:result.grade,mode:result.examMode?'ispit':'vjezba'}}); }catch(e){}
     const xpGain=calcXpGain(result.pct,result.total);
     // Virtualne sesije (dnevni izazov, adaptivni trening, filter, greške, oznake) nemaju
@@ -392,7 +394,7 @@ function App(){
     // Samo pravi ispiti (godina_rok_razina); virtualne sesije (daily/adaptive/errors) preskačemo.
     try{ if(/^\d{4}_/.test(result.examKey||"")){
       const _m=/_([AB])$/.exec(result.examKey||"");
-      saveSimResult({
+      saved=saveSimResult({
         examKey:result.examKey, examLabel:result.examLabel, razina:_m?_m[1]:null,
         pct:result.pct, grade:String(result.grade), cor:result.cor, total:result.total,
         answers:result.answers||{}, qTimes:result.qTimes||{},
@@ -409,6 +411,7 @@ function App(){
         body:JSON.stringify({attemptId:crypto.randomUUID(),examKey:result.examKey,answers:result.answers||{},qTimes:result.qTimes||{},examMode:!!result.examMode})
       }).catch(()=>{});
     } }catch(e){}
+    return saved;
   }
 
 

@@ -393,4 +393,46 @@ describe('predaja odbijena razmakom (429 + Retry-After)', () => {
     // Odgovori su isti, pa je i otisak pokušaja isti.
     expect(api.calls.grade[1].answers).toEqual(api.calls.grade[0].answers);
   });
+
+  it.each([
+    ['iz izbornika', null, true],
+    ['kroz nastavak', {}, true],
+    ['kroz nastavak s drugim odgovorima', { answers: { R1: 'B' } }, false],
+  ])('nakon osvježavanja (%s) isti odgovori nose isti attemptId', async (_, resume, same) => {
+    const key = 'vis_2024_ljeto';
+    api = installSimApiMock({ exams: { [key]: { ...makeVisaExam(), key } }, tier: 'free', gradeStatus: 503 });
+    const exam = { ...makeVisaExam(), key, qs: makeVisaExam().qs.map(({ sol, exp, ...rest }) => rest) };
+    const props = { exam, examMode: true, timedMode: false, examContext: {}, onExit: vi.fn(), onDone: vi.fn(),
+      userAccess: FREE_ACCESS, isPro: false, examLookup: {}, soundOn: false };
+    render(e(ExamPlayScreen, props));
+    fireEvent.click(screen.getByRole('button', { name: 'Završi dio →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Završi dio →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Predaj ispit' }));
+    await waitFor(() => expect(api.calls.grade).toHaveLength(1));
+
+    cleanup();
+    render(e(ExamPlayScreen, { ...props, resume: resume && { cur: 0, blockIdx: 2, answers: {}, ...resume } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Predaj ispit' }));
+    await waitFor(() => expect(api.calls.grade).toHaveLength(2));
+    expect(api.calls.grade[1].attemptId === api.calls.grade[0].attemptId).toBe(same);
+  });
+});
+
+describe('vježba prije prve predaje ispita', () => {
+  afterEach(() => cleanup());
+
+  it('nema provjere po zadatku, a predaja prikazuje samo ukupan rezultat', async () => {
+    localStorage.clear();
+    window.confirm = vi.fn(() => true);
+    const onDone = vi.fn();
+    const exam = { ...makeVisaExam(), awaitingSubmission: true, qs: makeVisaExam().qs.map(({ sol, exp, ...rest }) => rest) };
+    global.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null },
+      json: async () => ({ pct: 50, grade: 2, cor: 2, total: 4, awaitingSubmission: true }) }));
+    render(e(ExamPlayScreen, { exam, examMode: false, timedMode: false, examContext: {}, onExit: vi.fn(), onDone,
+      userAccess: PRO_ACCESS, isPro: true, examLookup: {}, soundOn: false }));
+    expect(screen.queryByRole('button', { name: 'Provjeri' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Vidi rezultate' }));
+    expect(await screen.findByText(/50 % · Ocjena 2 · Točno 2 od 4/)).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+  });
 });

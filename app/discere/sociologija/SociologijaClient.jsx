@@ -43,7 +43,6 @@ import { saveSimResult } from "@/lib/sim-progress";
 // sve ispite. Popis VIŠE NIJE ovdje: po ADR-001 točki 7 free izuzetak živi na
 // točno jednom mjestu, pa ga i ovaj klijent (DISCERE_CONFIG.allowed) i
 // poslužiteljski adapter (allowedExamKeys → soc) čitaju iz istog modula.
-import { SOC_FREE_DEMO } from "@/lib/exam-secrets/free-policy";
 // Lagani indeks (ključ, godina, rok, broj pitanja) — bez ijednog pitanja, pa ni
 // ključa. Engine isti popis nosi inline kao SOC_EXAM_META; ovdje je allowlista:
 // dohvaća se točno ono što u indeksu postoji, a ne ono što iframe zatraži.
@@ -70,11 +69,9 @@ const GRADE_TIMEOUT_MS = 30000;
  */
 const BULK_CONCURRENCY = 6;
 
-/**
- * Način rada pri skupnom dohvatu. Namjerno 'exam', dakle najuži mogući payload:
- * skupni dohvat povlači SVE ispite banke, a korisnik nijedan nije otvorio.
- */
-const BULK_MODE = "exam";
+// Skupni dohvat koriste vježbe. Pojedinačni ispit uvijek traži vlastiti način.
+const BULK_MODE = 'practice'
+
 
 function normalizeMode(mode) {
   return mode === "practice" ? "practice" : "exam";
@@ -128,7 +125,7 @@ export default function SociologijaClient() {
 
   useEffect(() => {
     const tier = isPro ? "pro" : isPaid ? "standard" : "free";
-    const allowed = tier === "free" ? SOC_FREE_DEMO : null; // null ⇒ all unlocked (vježbanje)
+    const allowed = tier === "free" ? EXAM_KEYS : null; // null ⇒ all unlocked (vježbanje)
     const paid = tier !== "free";
     const cache = examCache.current;
     const inFlight = gradeInFlight.current;
@@ -201,7 +198,7 @@ export default function SociologijaClient() {
           try {
             const exam = await loadExam(key, BULK_MODE);
             delivered += 1;
-            post({ type: "DISCERE_EXAMS", key, exam });
+            post({ type: "DISCERE_EXAMS", key, mode: BULK_MODE, exam });
           } catch {
             // Namjerno progutano: ekran se otvara s onim što je stiglo. Koliko
             // ih je stiglo javlja DISCERE_EXAMS_DONE, pa engine razlikuje
@@ -236,7 +233,7 @@ export default function SociologijaClient() {
 
       try {
         const exam = await loadExam(key, mode);
-        post({ type: "DISCERE_EXAMS", key, exam });
+        post({ type: "DISCERE_EXAMS", key, mode, exam });
       } catch (err) {
         post({
           type: "DISCERE_EXAM_ERROR",
@@ -303,6 +300,7 @@ export default function SociologijaClient() {
         answers: d.answers && typeof d.answers === "object" ? d.answers : {},
         qTimes: d.qTimes && typeof d.qTimes === "object" ? d.qTimes : {},
         examMode: !!d.examMode,
+        checkOnly: d.checkOnly === true,
         attemptId,
       };
       if (Number.isInteger(d.durationSec) && d.durationSec >= 0) body.durationSec = d.durationSec;
@@ -319,6 +317,8 @@ export default function SociologijaClient() {
 
       try {
         const result = await request;
+        // Prva predaja otvara rješenja za vježbu, pa se njezin raniji odgovor odbacuje.
+        if (body.examMode) cache.delete(`${examKey}|practice`);
         post({ type: "DISCERE_GRADE", attemptId, examKey, result });
       } catch (err) {
         post({
@@ -359,6 +359,7 @@ export default function SociologijaClient() {
       post({
         type: "DISCERE_CONFIG",
         tier,
+        account: user?.id ?? null,
         isPro: tier === "pro",
         allowed,
         freeExam: true,

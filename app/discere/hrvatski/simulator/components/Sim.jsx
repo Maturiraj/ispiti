@@ -335,8 +335,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     // Bodovi: cor bodova od ispitInfo.mcBod (skalirano)
     const bodovi=Math.round(cor/Math.max(autoQ.length,1)*ispitInfo.mcBod);
     const g=getOcjena(pct);
-    if(examMode&&!_isVirtual) loadPercentile(pct);
-    if(onDone) onDone({examKey:exam.key,examLabel:exam.year+" "+exam.label,pct,grade:g,cor,total:autoQ.length,bodovi,ispitInfo,answers,qTimes,examMode,qs:QSX,confidenceLog:(()=>{
+    const saved=onDone&&onDone({examKey:exam.key,examLabel:exam.year+" "+exam.label,pct,grade:g,cor,total:autoQ.length,bodovi,ispitInfo,answers,qTimes,examMode,qs:QSX,confidenceLog:(()=>{
       const log={};
       autoQ.forEach(q=>{
         if(confidence[q.id]){
@@ -346,6 +345,8 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
       });
       return Object.keys(log).length>0?log:null;
     })()});
+    // Tek kad je rezultat spremljen: prije toga ruta nema s čime usporediti.
+    if(examMode&&!_isVirtual) Promise.resolve(saved).then(ok=>{if(ok) loadPercentile(pct);}).catch(()=>{});
     window.scrollTo(0,0);
   }
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 
 /**
@@ -35,13 +35,14 @@ const publicExam = JSON.parse(readFileSync(path.join(ROOT, 'content', 'soc', 'ex
 const secrets = JSON.parse(readFileSync(path.join(ROOT, 'lib', 'data', 'soc', 'secrets', `${EXAM_KEY}.json`), 'utf8'))
 
 /** Envelope rute GET /api/sim/soc/exam/<key>, sa ili bez ključeva. */
-function envelope({ withKeys }) {
+function envelope({ withKeys, awaitingSubmission = false }) {
   const qs = publicExam.qs.map((q) => (withKeys && secrets[q.id] ? { ...q, ...secrets[q.id] } : { ...q }))
   const merged = qs.filter((q) => q.sol).length
   return {
     key: publicExam.key,
     meta: publicExam.meta,
     texts: publicExam.texts,
+    awaitingSubmission,
     qs,
     keys: merged === 0 ? 'none' : merged >= qs.length ? 'full' : 'partial',
   }
@@ -323,6 +324,113 @@ describe('soc engine — PLAĆENI tier, vježbanje s ključevima', () => {
   })
 })
 
+describe('soc engine — rješenja u vježbi tek nakon prve predaje', () => {
+  const card = (ctx, label) => ctx.all('.mc').find((el) => (el.querySelector('h3')?.textContent || '') === label)
+  const PRO = { tier: 'pro', isPro: true, allowed: null, lockResults: false }
+
+  /** Roditelj isporuči banku u kojoj je dostupan samo ispit EXAM_KEY. */
+  async function deliverBank(ctx, withKeys) {
+    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'practice', exam: envelope({ withKeys }) })
+    ctx.toFrame({ type: 'DISCERE_EXAMS_DONE', key: '*', delivered: 32, total: 32 })
+    await tick()
+  }
+
+  it.each(['Vježbaj po temi', 'Greške — ponavljanje', 'Flashcards', 'Dnevni izazov', 'Ponavljanje'])(
+    '%s bez predanog ispita objašnjava što treba učiniti', async (label) => {
+      const ctx = boot()
+      await start(ctx, PRO)
+      ctx.click(card(ctx, label), label)
+      await tick()
+      await deliverBank(ctx, false)
+      expect(ctx.text()).toContain('Prvo predaj jedan ispit')
+    })
+
+  it('nakon predaje ista vježba radi', async () => {
+    const ctx = boot()
+    await start(ctx, PRO)
+    ctx.click(card(ctx, 'Flashcards'), 'kartice')
+    await tick()
+    await deliverBank(ctx, true)
+    expect(ctx.text()).not.toContain('Prvo predaj jedan ispit')
+  })
+
+  async function openPractice(ctx, card = 'Vjež') {
+    await start(ctx, PRO)
+    await openExamRow(ctx)
+    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'exam', exam: envelope({ withKeys: false }) })
+    await tick()
+    ctx.click(ctx.find('.mode-card', card), 'vježbanje')
+    await tick()
+    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'practice', exam: envelope({ withKeys: false, awaitingSubmission: true }) })
+    await tick()
+  }
+
+  it('vježba nepredanog ispita: bez provjere po zadatku, samo ukupan rezultat', async () => {
+    const ctx = boot()
+    await openPractice(ctx)
+    expect(ctx.find('button', 'Provjeri')).toBeFalsy()
+    expect(ctx.text()).toContain('otvaraju se nakon prve predaje ovog ispita')
+
+    await submitExam(ctx)
+    const [submit] = ctx.of('DISCERE_SUBMIT')
+    ctx.toFrame({ type: 'DISCERE_GRADE', attemptId: submit.attemptId, result: { pct: 40, grade: 2, cor: 6, total: 15, awaitingSubmission: true } })
+    await tick()
+    expect(ctx.text()).toContain('40 % · Ocjena 2 · Točno 6 od 15')
+    expect(ctx.of('DISCERE_RESULT')).toHaveLength(0)
+  })
+
+  it('nepotpuna vježba vraća učenika na zadatke', async () => {
+    const ctx = boot()
+    await openPractice(ctx)
+    ctx.win.alert = (message) => { ctx.alert = message }
+    await submitExam(ctx)
+    const [submit] = ctx.of('DISCERE_SUBMIT')
+    ctx.toFrame({ type: 'DISCERE_GRADE_ERROR', attemptId: submit.attemptId, status: 422, error: 'Odgovori na sve zadatke.' })
+    await tick()
+    expect(ctx.alert).toBe('Odgovori na sve zadatke.')
+    expect(ctx.find('button', 'Predaj')).toBeTruthy()
+  })
+
+  it('istek vremena uz nepotpune odgovore predaje jednom i ostavlja učenika na zadacima', async () => {
+    const draft = JSON.stringify({ at: Date.now(), answers: { [publicExam.qs[0].id]: 'A' }, qTimes: {}, cur: 0, deadline: Date.now() - 1000, attemptId: null })
+    const ctx = boot({ storage: { [`disc_soc_exam_${EXAM_KEY}_practice_timed`]: draft } })
+    let alerts = 0
+    ctx.win.alert = () => { alerts += 1 }
+    await openPractice(ctx, 'Vježbanje s timerom')
+    // Predaju pokreće efekt, pa je pod opterećenjem može odgoditi više od jednog tika.
+    await vi.waitFor(() => expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1), { timeout: 5000 })
+    const submits = ctx.of('DISCERE_SUBMIT')
+    ctx.toFrame({ type: 'DISCERE_GRADE_ERROR', attemptId: submits[0].attemptId, status: 422, error: 'Odgovori na sve zadatke.' })
+    await tick(150)
+    expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1)
+    expect(alerts).toBe(1)
+    expect(ctx.find('button', 'Predaj')).toBeTruthy()
+  })
+
+  it('nakon predaje ispita vide se službeni odgovori i doseg ocjene', async () => {
+    const ctx = boot()
+    await start(ctx, PRO)
+    await openExamRow(ctx)
+    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'exam', exam: envelope({ withKeys: false }) })
+    await tick()
+    ctx.click(ctx.find('.mode-card', 'Simulacija') || ctx.find('.mode-card', 'Ispit'), 'ispit')
+    await tick()
+    await submitExam(ctx)
+    const [submit] = ctx.of('DISCERE_SUBMIT')
+    const manual = publicExam.qs.find((q) => q.type === 'sa')
+    ctx.toFrame({ type: 'DISCERE_GRADE', attemptId: submit.attemptId, result: {
+      pct: 0, grade: 1, cor: 0, total: AUTO_QS.length, bodovi: null, xpGain: 10, scores: serverScores([]),
+      officialAnswers: { [manual.id]: 'PRIMJER ODGOVORA' } } })
+    await tick()
+    expect(ctx.text()).toContain('PRIMJER ODGOVORA')
+    expect(ctx.text()).toContain(`Ocjena se odnosi na ${AUTO_QS.length} od ${publicExam.qs.length} zadataka`)
+    ctx.win.alert = (message) => { ctx.alert = message }
+    ctx.click(ctx.find('button', 'Vježbaj greške'), 'greške')
+    await tick()
+    expect(ctx.alert).toContain('Prvo predaj jedan ispit')
+  })
+})
+
 describe('soc engine — nacrt preživljava osvježavanje (ODLUKA 6)', () => {
   it('nastavlja na spremljenom pitanju i s preostalim vremenom, ne s punim timerom', async () => {
     const draftKey = `disc_soc_exam_${EXAM_KEY}_exam`
@@ -413,4 +521,46 @@ describe('soc engine — standalone otvaranje je fail-closed', () => {
     expect(ctx.text()).toContain('kroz aplikaciju')
     expect(ctx.doc.querySelector('.opt')).toBeNull()
   })
+})
+
+it.each(['standard','pro'])('%s otvara karticu s razradom', async tier => {
+  const ctx = boot()
+  await start(ctx, {tier, isPro:tier === 'pro', allowed:null, lockResults:false})
+  ctx.click(ctx.find('.mc h3','Flashcards'), 'kartice')
+  await tick()
+  const exam = envelope({withKeys:true})
+  exam.qs = exam.qs.filter(q => q.type === 'mc' && q.exp)
+  ctx.toFrame({type:'DISCERE_EXAMS', key:EXAM_KEY, mode:'practice', exam})
+  ctx.toFrame({type:'DISCERE_EXAMS_DONE', delivered:1, total:1})
+  await tick()
+  ctx.click(ctx.find('button','Pokreni'), 'pokreni kartice')
+  await tick()
+  ctx.click(ctx.all('div').find(el => el.textContent === '↓ Klikni za odgovor'), 'okreni')
+  await tick()
+  expect(ctx.text().includes('💡')).toBe(true)
+})
+
+it.each(['standard','pro'])('%s vježba greške nakon predaje', async tier => {
+  const ctx = boot()
+  await start(ctx, {tier, isPro:tier === 'pro', allowed:null, lockResults:false})
+  await openExamRow(ctx)
+  ctx.toFrame({type:'DISCERE_EXAMS', key:EXAM_KEY, mode:'exam', exam:envelope({withKeys:false})})
+  await tick()
+  ctx.click(ctx.find('.mode-card','Simulacija mature'),'ispit')
+  await tick()
+  await submitExam(ctx)
+  const {attemptId} = ctx.of('DISCERE_SUBMIT')[0]
+  ctx.toFrame({type:'DISCERE_GRADE',attemptId,result:{
+    pct:90, grade:5, scores:serverScores(AUTO_QS.slice(1).map(q => q.id)), details:secrets,
+    cor:AUTO_QS.length-1, total:AUTO_QS.length, xpGain:0,
+  }})
+  await tick()
+  ctx.click(ctx.find('button','Vježbaj greške'),'ponavljanje')
+  await tick()
+  ctx.click(ctx.all('.opt')[0],'odgovor')
+  await tick()
+  ctx.click(ctx.find('button','Provjeri'),'provjera')
+  await tick()
+  expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1)
+  expect(ctx.text().includes('Točno!') || ctx.text().includes('Netočno')).toBe(true)
 })

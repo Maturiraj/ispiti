@@ -73,6 +73,7 @@ describe('ADR-001 SLOJ A — izolacija grafa uvoza (stvarno stablo)', () => {
     // izmjenu ovog testa, pa se tajni modul ne može tiho pojaviti.
     const marked = report.secretModules.filter((file) => !file.endsWith('.json'))
     expect(marked).toEqual([
+      'lib/exam-secrets/guest.js',
       'lib/exam-secrets/index.js',
       'lib/exam-secrets/registry.js',
       'lib/exam-secrets/subjects/canonical.js',

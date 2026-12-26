@@ -131,7 +131,7 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
             </>
           )}
           <p style={{fontSize:13, color:'var(--muted)'}}>Neodgovoreno: {result.unansweredCount ?? result.unanswered.length}</p>
-          {session?.serverGraded && <p role="status">Rezultat je spremljen.</p>}
+          {session?.serverGraded && <p role="status">{result.repeated ? 'Ovaj si ispit već predao/la. Službeni rezultat ostaje prvi, a ova predaja je vježba i ne sprema se.' : 'Rezultat je spremljen.'}</p>}
           <button type="button" onClick={onExit} aria-label="Izlaz" style={{marginTop:18, padding:'10px 16px', borderRadius:10, border:'1px solid var(--bdr)', background:'var(--s2)', color:'var(--text)', cursor:'pointer'}}>Izlaz</button>
         </div>
         {session?.serverGraded

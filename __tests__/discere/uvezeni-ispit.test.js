@@ -11,15 +11,20 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: { id: `u-${mocks.tier}` } } }) },
     from: () => {
+      const filters = {}
       const query = {
         select: () => query,
-        eq: () => query,
-        maybeSingle: async () => ({ data: null, error: null }),
-        insert: async row => { mocks.rows.push(row); return { error: null } },
+        eq: (column, value) => { filters[column] = value; return query },
+        maybeSingle: async () => ({ data: mocks.rows.find(row => Object.entries(filters).every(([column, value]) => row[column] === value)) ?? null, error: null }),
+        insert: async () => ({ error: { message: 'potvrđeni zapis upisuje samo poslužitelj' } }),
       }
       return query
     },
   }),
+}))
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: () => ({ from: () => ({ // `grade` je u bazi tekst.
+  insert: async row => { mocks.rows.push({ ...row, grade: String(row.grade) }); return { error: null } } }) }),
 }))
 vi.mock('@/lib/billing/subscriptions', () => ({ getUserTier: async () => mocks.tier }))
 vi.mock('@/lib/rate-limit', () => ({
@@ -114,6 +119,17 @@ describe('rute za uvezeni ispit', () => {
     expect(body.summary).toMatchObject({ earnedPoints: 1, autoPossiblePoints: 1, manualPossiblePoints: 4, maxPoints: 5 })
     expect(body.review.official).toEqual({ 1: { answer: { source: 'official', correct: ['B'] }, explanation: { text: 'Zato što ne.', source: 'maturiraj' } } })
     expect(body.review.manual[2].rubric).toEqual([{ text: 'Kriterij', points: 4 }])
+    expect(mocks.rows).toMatchObject([{ attempt_id: `exam:kem:${KEY}`, source: 'ispit', verified: true }])
+  })
+
+  it('prva predaja ostaje službena, a druga je vježba bez zapisa', async () => {
+    const prva = await (await predaj({ 1: 'A' })).json()
+    expect(prva).toMatchObject({ serverSaved: true, summary: { earnedPoints: 0 } })
+    expect(await (await predaj({ 1: 'A' })).json()).toMatchObject({ serverSaved: true })
+    const druga = await predaj({ 1: 'B' })
+    expect(druga.status).toBe(200)
+    expect(await druga.json()).toMatchObject({ repeated: true, serverSaved: false, summary: { earnedPoints: 1 } })
     expect(mocks.rows).toHaveLength(1)
+    expect(mocks.rows[0].answers).toEqual({ 1: 'A' })
   })
 })
