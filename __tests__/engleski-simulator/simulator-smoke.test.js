@@ -82,11 +82,13 @@ vi.mock('@/lib/engleski-simulator/examsLoader', () => ({
   RAZINE: ['osnovna', 'visa'],
   getExamsIndex: () => EXAMS_INDEX,
   razinaForKey: key => (typeof key === 'string' && key.startsWith('vis_') ? 'visa' : 'osnovna'),
-  isExamLoaded: () => true,
-  isRazinaLoaded: () => true,
-  loadExamByKey: key => Promise.resolve(EXAMS_MAP[key]),
-  loadRazina: () => Promise.resolve(EXAMS_MAP),
-  getLoadedSync: () => EXAMS_MAP,
+  createExamsLoader: () => ({
+    isExamLoaded: () => true,
+    isRazinaLoaded: () => true,
+    loadExamByKey: key => Promise.resolve(EXAMS_MAP[key]),
+    loadRazina: () => Promise.resolve(EXAMS_MAP),
+    getLoadedSync: () => EXAMS_MAP,
+  }),
 }))
 
 const { default: EngleskiSimulator } = await import('../../components/engleski-simulator/EngleskiSimulator.js?lang.jsx')

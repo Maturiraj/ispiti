@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo, useRef, lazy, Suspense } from 'rea
 import { useAuth } from '@/lib/hooks/useAuth'
 import { SimulatorPreviewGate, LockedAnalysisSection, LockedResultsBlock, buildUserAccess } from '@/components/discere/paywall'
 import { FREE_LIMIT, canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers'
-import { getExamsIndex, getLoadedSync, isExamLoaded, isRazinaLoaded, loadExamByKey, loadRazina, RAZINE } from '@/lib/engleski-simulator/examsLoader'
+import { getExamsIndex, createExamsLoader, RAZINE } from '@/lib/engleski-simulator/examsLoader'
 import { chk, grade, calcXpGain, scoreLookup, updateStreak, validateUserData, validateBookmarks } from '@/lib/engleski-simulator/scoring'
 import { submitGrade, newAttemptId, gradeErrorMessage } from '@/lib/engleski-simulator/gradeClient'
 import { GRADE_AUTO_RETRY_MAX_SEC } from '@/lib/exam-secrets/grade-policy'
@@ -935,6 +935,12 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
 
 export default function EngleskiSimulator() {
   const { user, isPro, isPaid } = useAuth()
+  return <ExamSession key={JSON.stringify([user?.id,isPaid,isPro])} user={user} isPaid={isPaid} isPro={isPro} />
+}
+
+function ExamSession({ user, isPro, isPaid }) {
+  const [loader] = useState(() => createExamsLoader())
+  const { getLoadedSync, isExamLoaded, isRazinaLoaded, loadExamByKey, loadRazina } = loader
   const userAccess = useMemo(() => buildUserAccess({ user, isPro, isPaid }), [user, isPro, isPaid])
   const canSeeAnalysis = canSeeDiscereAnalysis(userAccess)
 

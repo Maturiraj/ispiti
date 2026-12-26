@@ -7960,7 +7960,12 @@ function App(){
       var allow=null;
       if(d.allowed){ allow=new Set(); for(var i=0;i<d.allowed.length;i++) allow.add(d.allowed[i]); }
       var prev=window.__SOC_BRIDGE__||{};
-      var next={tier:d.tier||"free",allowed:allow,freeExam:!!d.freeExam,lockResults:!!d.lockResults};
+      // Pri promjeni računa ili prava odbaci aktivni ispit i cijelu banku.
+      if(Object.hasOwn(prev,"account") && (prev.account!==d.account || prev.tier!==d.tier)){
+        window.location.reload();
+        return;
+      }
+      var next={account:d.account,tier:d.tier||"free",allowed:allow,freeExam:!!d.freeExam,lockResults:!!d.lockResults};
       window.__SOC_BRIDGE__=next;
       stopReady();
       // Roditelj tier razrješava asinkrono i CONFIG šalje pri svakoj promjeni —
