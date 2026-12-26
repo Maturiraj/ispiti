@@ -247,14 +247,17 @@ describe('viša razina, umetanje rečenica (19–24)', () => {
     qs: exam.qs.filter((q) => q.topic === 'reading_ins'),
   }))
 
-  it('svih šest pitanja nudi iste cjelovite rečenice A–H', () => {
+  it('svih šest pitanja nudi iste cjelovite rečenice A–I, kao knjižica', () => {
     for (const { key, qs } of zadaci) {
       expect(qs, key).toHaveLength(6)
       for (const q of qs) {
         expect(q.opts, `${key}/${q.id}`).toEqual(qs[0].opts)
-        expect(q.opts.map((option) => option[0]).join(''), `${key}/${q.id}`).toBe('ABCDEFGH')
+        expect(q.opts.map((option) => option[0]).join(''), `${key}/${q.id}`).toBe('ABCDEFGHI')
         expect(q.opts.filter((option) => !/[.!?…]["”’)]*$/.test(option)), `${key}/${q.id}`).toEqual([])
         expect(q.q, `${key}/${q.id}`).toContain(`(${q.id.slice(1)}) ___`)
+        expect(q.q, `${key}/${q.id}`).toContain('Rečenica I upotrijebljena je u primjeru (0).')
+        // Dvije rečenice spojene u jednu ponudu: „… revise its models. I After all, …”
+        expect(q.opts.filter((option) => /[.!?] [A-I] [A-Z]/.test(option.slice(4))), `${key}/${q.id}`).toEqual([])
       }
     }
   })
