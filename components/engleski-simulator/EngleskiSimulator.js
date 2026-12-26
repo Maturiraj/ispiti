@@ -62,7 +62,7 @@ const FULL_EXAMS_SCREENS = ['stats', 'browse', 'errors', 'bookmarks', 'daily', '
 // ih je ionako svrstala u Standard (dizajn: "FREE KORISNIK GUBI FUNKCIJE …
 // preskočiti ih, NE pozvati s praznim ulazom"), pa su odsad ovdje.
 /** Vježbe složene iz više ispita: otvaraju se nakon prve predaje barem jednog. */
-const PRACTICE_POOL_SCREENS = ['daily', 'filter', 'virtual_exam', 'errors']
+const PRACTICE_POOL_SCREENS = ['daily', 'filter', 'virtual_exam', 'errors', 'vocab']
 const PAID_SCREENS = ['browse', 'vocab', 'bookmarks', 'errors', 'analytics', 'pdf_report', 'daily', 'filter', 'compare', 'virtual_exam']
 
 const PAID_SCREEN_COPY = {
@@ -346,8 +346,18 @@ function readExamDraft(draftKey) {
       // osvježavanje vratilo pun timer i ponovno otvorilo već zatvoreni blok.
       deadline: Number.isFinite(parsed.deadline) ? parsed.deadline : null,
       blockIdx: Number.isInteger(parsed.blockIdx) && parsed.blockIdx > 0 ? parsed.blockIdx : 0,
+      // Ista predaja nakon osvježavanja mora nositi isti otisak.
+      attemptId: typeof parsed.attemptId === 'string' ? parsed.attemptId : null,
     }
   } catch { return null }
+}
+
+function rememberAttempt(draftKey, attemptId) {
+  if (!draftKey) return
+  try {
+    const saved = JSON.parse(localStorage.getItem(draftKey) || 'null') || { at: Date.now() }
+    localStorage.setItem(draftKey, JSON.stringify({ ...saved, attemptId }))
+  } catch {}
 }
 
 function clearExamDraft(draftKey) {
@@ -423,7 +433,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // prikaz o tome ne ovisi (gumb i poruka čitaju samo 'retryIn'), a okidanje se
   // događa u callbacku odbrojavanja — ne u tijelu efekta.
   const autoRetryRef = useRef(false)
-  const attemptIdRef = useRef(null)
+  const attemptIdRef = useRef(draft?.attemptId ?? null)
   const finishRef = useRef(null)
 
   // Simulacija ide blok po blok prema NCVVO strukturi razine (viša 70/75/35,
@@ -558,7 +568,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (!draftKey) return
     if (!Object.keys(answers).length && !Object.keys(qTimes).length && !deadline) return
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx }))
+      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx, attemptId: attemptIdRef.current }))
     } catch {}
   }, [draftKey, answers, qTimes, deadline, bIdx])
 
@@ -718,6 +728,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (!gradedOnServer) { endSession(); onDone(buildResult(null)); return }
 
     if (!attemptIdRef.current) attemptIdRef.current = newAttemptId()
+    rememberAttempt(draftKey, attemptIdRef.current)
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -1285,7 +1296,9 @@ function ExamSession({ user, isPro, isPaid }) {
   async function submitExpiredSession(ex, snap, map, attemptId) {
     if (autoSubmitRef.current) return
     autoSubmitRef.current = true
-    const id = attemptId || newAttemptId()
+    const draftKey = examDraftKey(ex.key, true)
+    const id = attemptId || readExamDraft(draftKey)?.attemptId || newAttemptId()
+    rememberAttempt(draftKey, id)
     try {
       const server = await submitGrade({
         examKey: ex.key,
@@ -1623,6 +1636,7 @@ function ExamSession({ user, isPro, isPaid }) {
               onBack={goBack}
               onPracticeErrors={(wrongQs, srcExam) => {
                 if (!wrongQs?.length) return
+                if (!wrongQs.every(q => q.sol)) { navigate('practice_locked'); return }
                 // _examKey zadržava ključ izvornog ispita da AudioPlayer nađe snimku
                 // (ključ sesije 'exam_errors_session' nije u audio-map.json).
                 const tagged = wrongQs.map(q => (q._examKey ? q : { ...q, _examKey: srcExam.key }))
@@ -1685,6 +1699,7 @@ function ExamSession({ user, isPro, isPaid }) {
             <ErrorsScreen 
               userData={userData}
               onStart={ve => {
+                if (!ve.qs.length) { navigate('practice_locked'); return }
                 setExtraExams(prev => ({ ...prev, [ve.key]: ve }))
                 setSelectedExamKey(ve.key)
                 setExamMode(false)

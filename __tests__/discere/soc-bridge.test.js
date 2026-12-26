@@ -529,7 +529,7 @@ describe('engine — ODLUKA 7: iframe nikad ne zove mrežu za ispitne podatke', 
     expect(sim).toContain('socSubmitToParent(')
     // Lokalni izračun služi trenutnom prikazu; konačan rezultat je onaj iz
     // DISCERE_GRADE (finalize(result, true)), a povijest se piše točno jednom.
-    expect(sim).toContain('finalize(result,true)')
+    expect(sim).toContain('finalize(result,result.serverSaved!==false)')
     expect(sim).toContain('doneCalledRef')
     // Istek roka predaje sam od sebe.
     expect(sim).toContain('if(timedRun&&submitRef.current)submitRef.current();')

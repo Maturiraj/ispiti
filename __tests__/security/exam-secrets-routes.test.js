@@ -835,6 +835,16 @@ describe('vježba prije prve predaje ne vraća rješenja', () => {
     expect(await next(practice('attempt-B009', { q1: 'a' }))).toBe(429)
   })
 
+  it('vježba koja nije upisana javlja to klijentu', async () => {
+    const db = makeSupabase({ insertError: { code: '08006', message: 'veza prekinuta' } })
+    mocks.createClient.mockResolvedValue(db.client)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { POST } = await loadRoutes(makeAdapter())
+    expect(await (await POST(...postRequest(practice('attempt-SAVE')))).json()).toMatchObject({ serverSaved: false })
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
+  })
+
   it('redak iz preglednika ne služi za besplatno ocjenjivanje', async () => {
     const db = makeSupabase({ rows: [{ user_id: 'u1', subject: SUBJECT, exam_key: EXAM_KEY, exam_mode: false, attempt_id: 'attempt-FAKE', answers: { q1: 'a' } }] })
     mocks.createClient.mockResolvedValue(db.client)

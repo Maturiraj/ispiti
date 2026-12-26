@@ -290,8 +290,8 @@ describe('POST /api/sim/soc/grade', () => {
     expect(db.inserts).toHaveLength(0)
   })
 
-  it('prije predaje pojedinačna provjera kaže samo točno ili netočno, i to jednom', async () => {
-    mocks.getUserTier.mockResolvedValue('pro')
+  it.each(['free', 'pro'])('%s: prije predaje pojedinačna provjera kaže samo točno ili netočno, i to jednom', async tier => {
+    mocks.getUserTier.mockResolvedValue(tier)
     const { POST } = await loadRoutes()
     const [id, value] = Object.entries(perfectAnswers())[0]
     const check = answer => {
@@ -300,10 +300,20 @@ describe('POST /api/sim/soc/grade', () => {
     }
     const body = await (await check(value)).json()
     expect(body.scores).toEqual({ [id]: true })
-    expect(body.awaitingSubmission).toBe(true)
+    expect(!!body.awaitingSubmission).toBe(tier === 'pro')
     expect(body).not.toHaveProperty('officialAnswers')
     expect(body).not.toHaveProperty('details')
     expect((await check('X')).status).toBe(429)
+  })
+
+  it('besplatna vježba prije predaje ima dnevni broj pokušaja', async () => {
+    const { POST } = await loadRoutes()
+    const practise = answer => {
+      rateLimitSeen.delete('u1|sim-preview:soc')
+      return POST(...postRequest({ examKey: PAID_EXAM, answers: { [publicExam.qs[0].id]: answer }, examMode: false, attemptId: 'soc-besplatno-1' }))
+    }
+    for (const answer of ['A', 'B', 'C']) expect((await practise(answer)).status).toBe(200)
+    expect((await practise('D')).status).toBe(429)
   })
 
   it('kratki odgovori i eseji nakon predaje imaju službeni odgovor', async () => {

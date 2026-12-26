@@ -8,6 +8,10 @@
  *   - korisnik vidi samo svoje retke.
  * Pravila su prepisana iz migracije attempt_record u modulu server.
  */
+const COLUMNS = new Set(['user_id', 'subject', 'exam_key', 'exam_label', 'razina', 'pct', 'grade', 'correct', 'total',
+  'exam_mode', 'answers', 'q_times', 'topic_breakdown', 'error_tags', 'duration_sec', 'attempt_id', 'source', 'verified',
+  'result_version', 'score_pct', 'earned_points', 'max_points', 'manual_pending', 'unanswered', 'flagged', 'question_results'])
+
 export function createProgressDb({ rows = [], rateLimits = () => new Set(), insertError = null } = {}) {
   const table = []
   const inserts = []
@@ -21,6 +25,8 @@ export function createProgressDb({ rows = [], rateLimits = () => new Set(), inse
   const violation = message => ({ code: '23505', message })
   function insert(row, server) {
     inserts.push(row)
+    const unknown = Object.keys(row).find(column => !COLUMNS.has(column))
+    if (unknown) return { code: 'PGRST204', message: `Could not find the '${unknown}' column` }
     if (insertError) return insertError
     if (row.verified && !server) return { code: '42501', message: 'new row violates row-level security policy' }
     const sameAttempt = item => row.attempt_id != null && item.user_id === row.user_id && item.attempt_id === row.attempt_id
