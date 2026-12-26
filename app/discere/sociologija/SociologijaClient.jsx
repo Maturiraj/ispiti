@@ -357,6 +357,7 @@ export default function SociologijaClient() {
       post({
         type: "DISCERE_CONFIG",
         tier,
+        account: user?.id ?? null,
         isPro: tier === "pro",
         allowed,
         freeExam: true,
