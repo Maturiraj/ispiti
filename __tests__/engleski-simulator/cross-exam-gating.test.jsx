@@ -115,7 +115,8 @@ describe('EngleskiSimulator — cross-exam ekrani iza Standarda', () => {
     expect(bulk.razina).toBe(0)
   }, 120000)
 
-  it('plaćeni korisnik i dalje ulazi u pregled svih pitanja', async () => {
+  it.each([false,true])('plaćeni pregled s objašnjenjem, Pro %s', async isPro => {
+    auth.isPro = isPro
     auth.isPaid = true
     await openBrowse()
 
@@ -124,5 +125,27 @@ describe('EngleskiSimulator — cross-exam ekrani iza Standarda', () => {
     }, { timeout: 30000 })
 
     expect(document.querySelector('a[href^="/pro?from=eng-feature"]')).toBeNull()
+    fireEvent.click(screen.getByText('1 pit. →'))
+    expect(await screen.findByText(/Tajno obrazloženje/)).toBeTruthy()
   }, 120000)
+})
+
+it.each([false,true])('plaćeno ponavljanje grešaka prenosi razradu u vježbu, Pro %s', async isPro => {
+  auth.isPaid = true
+  auth.isPro = isPro
+  localStorage.setItem('engleski_simulator_user', JSON.stringify({
+    history: [{examKey:OSNOVNA_EXAM.key, pct:0, grade:1}],
+    errorTracker: {o1:{qid:'o1', count:1, examKey:OSNOVNA_EXAM.key, topic:'reading'}},
+  }))
+  try {
+    render(e(EngleskiSimulator))
+    fireEvent.click(await screen.findByText('Ponovi greške'))
+    fireEvent.click(await screen.findByText(/Pokreni sve/))
+    fireEvent.click(await screen.findByText('A opcija'))
+    fireEvent.click(await screen.findByText('Provjeri'))
+    expect((await screen.findAllByText(/Tajno obrazloženje/)).length).toBeGreaterThan(0)
+  } finally {
+    cleanup()
+    localStorage.clear()
+  }
 })

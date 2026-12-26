@@ -414,3 +414,45 @@ describe('soc engine — standalone otvaranje je fail-closed', () => {
     expect(ctx.doc.querySelector('.opt')).toBeNull()
   })
 })
+
+it.each(['standard','pro'])('%s otvara karticu s razradom', async tier => {
+  const ctx = boot()
+  await start(ctx, {tier, isPro:tier === 'pro', allowed:null, lockResults:false})
+  ctx.click(ctx.find('.mc h3','Flashcards'), 'kartice')
+  await tick()
+  const exam = envelope({withKeys:true})
+  exam.qs = exam.qs.filter(q => q.type === 'mc' && q.exp)
+  ctx.toFrame({type:'DISCERE_EXAMS', key:EXAM_KEY, mode:'practice', exam})
+  ctx.toFrame({type:'DISCERE_EXAMS_DONE', delivered:1, total:1})
+  await tick()
+  ctx.click(ctx.find('button','Pokreni'), 'pokreni kartice')
+  await tick()
+  ctx.click(ctx.all('div').find(el => el.textContent === '↓ Klikni za odgovor'), 'okreni')
+  await tick()
+  expect(ctx.text().includes('💡')).toBe(true)
+})
+
+it.each(['standard','pro'])('%s vježba greške nakon predaje', async tier => {
+  const ctx = boot()
+  await start(ctx, {tier, isPro:tier === 'pro', allowed:null, lockResults:false})
+  await openExamRow(ctx)
+  ctx.toFrame({type:'DISCERE_EXAMS', key:EXAM_KEY, mode:'exam', exam:envelope({withKeys:false})})
+  await tick()
+  ctx.click(ctx.find('.mode-card','Simulacija mature'),'ispit')
+  await tick()
+  await submitExam(ctx)
+  const {attemptId} = ctx.of('DISCERE_SUBMIT')[0]
+  ctx.toFrame({type:'DISCERE_GRADE',attemptId,result:{
+    pct:90, grade:5, scores:serverScores(AUTO_QS.slice(1).map(q => q.id)), details:secrets,
+    cor:AUTO_QS.length-1, total:AUTO_QS.length, xpGain:0,
+  }})
+  await tick()
+  ctx.click(ctx.find('button','Vježbaj greške'),'ponavljanje')
+  await tick()
+  ctx.click(ctx.all('.opt')[0],'odgovor')
+  await tick()
+  ctx.click(ctx.find('button','Provjeri'),'provjera')
+  await tick()
+  expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1)
+  expect(ctx.text().includes('Točno!') || ctx.text().includes('Netočno')).toBe(true)
+})
