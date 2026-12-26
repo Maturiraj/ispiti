@@ -768,7 +768,13 @@ function socIngestExam(payload){
   ex.label=meta.label||fallback.label;
   ex.qs=payload.qs;
   ex.keys=payload.keys||"none";
+  ex.awaitingSubmission=!!payload.awaitingSubmission;
   return ex;
+}
+const SOC_PRACTICE_LOCKED="Ova se vježba slaže od zadataka iz ispita koje si već predao/la. Prvo predaj jedan ispit.";
+/** Ispiti čija su rješenja otvorena; vježbe se slažu samo od njihovih zadataka. */
+function socUnlockedExams(){
+  return Object.values(EXAMS).filter(function(ex){return ex&&ex.keys==="full";});
 }
 function socIngestExams(payload){
   const list=Array.isArray(payload)?payload:[payload];
@@ -906,6 +912,7 @@ function socSubmitToParent(payload){
     answers:payload.answers||{},
     qTimes:payload.qTimes||{},
     examMode:!!payload.examMode,
+    checkOnly:payload.checkOnly===true,
     attemptId:attemptId,
     durationSec:Number.isInteger(payload.durationSec)?payload.durationSec:undefined
   });
@@ -921,11 +928,11 @@ function socOnExams(d){
   const payload=d&&d.exam;
   const ex=socIngestExam(payload);
   if(!ex)return;
-  // Skupni dohvat ide s mode="exam" (roditeljev BULK_MODE) i stiže nezatražen,
-  // pa se način rada bilježi iz zahtjeva kad on postoji, inače kao "exam".
+  // Skupni dohvat nije zamjena za pojedinačni ispit.
   const examWait=socExamWaiters.get(ex.key+"|exam");
   const practiceWait=socExamWaiters.get(ex.key+"|practice");
-  const mode=practiceWait&&!examWait?"practice":"exam";
+  const mode=d.mode||(practiceWait&&!examWait?"practice":"exam");
+  if(mode==="exam")socBulkLoaded=false;
   SOC_EXAM_MODE_BY_KEY.set(ex.key,mode);
   socSettle(socExamWaiters,ex.key+"|"+mode,function(w){w.resolve(ex);});
 }
@@ -2460,7 +2467,7 @@ function getDailyChallengeQuestions(){
 
   // Uzmi sve MC pitanje s exp-om iz 2018–2025
   const pool=[];
-  Object.values(EXAMS).forEach(exam=>{
+  socUnlockedExams().forEach(exam=>{
     if(exam.year<2018) return;
     exam.qs.forEach(q=>{
       if(q.type==="mc"&&q.exp&&q.sol?.cl) pool.push({...q,_examKey:exam.key});
@@ -2840,7 +2847,7 @@ function socBankLoaded(){for(const k in EXAMS)return true;return false;}
    nikad ne dobije qs:[] — s praznim popisom se na `exam.key+"_"+q.id` ruši. */
 function socTopicVirtualExam(topicKey,label){
   const qs=[];
-  Object.values(EXAMS).forEach(function(exam){
+  socUnlockedExams().forEach(function(exam){
     (exam&&exam.qs||[]).forEach(function(q){
       if(q.topic!==topicKey||q.type==="sa"||q.type==="es")return;
       qs.push(Object.assign({},q,{_examKey:exam.key}));
@@ -4716,7 +4723,7 @@ function BreakdownCard({label,correct,total,color}){
 
 function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,onPracticeErrors,
                   score=null,submitting=false,submitError=null,retryIn=0,onRetrySubmit}){
-  const QSR=exam.qs;
+  const QSR=score?.details ? exam.qs.map(q=>({...q,...score.details[q.id]})) : exam.qs;
   const autoQ=QSR.filter(q=>q.type!=="sa"&&q.type!=="es");
   const manQ=QSR.filter(q=>q.type==="sa"||q.type==="es");
   const[showAll,setShowAll]=useState(false);
@@ -4737,6 +4744,7 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
     return chk(q,answers[q.id]);
   }
 
+  const gradedN=scoreMap?Object.values(scoreMap).filter(v=>typeof v==="boolean").length:autoQ.length;
   const waiting=!score&&!submitError;
   const failed=!score&&!!submitError;
   const cor=score?(Number(score.cor)||0):autoQ.filter(q=>verdict(q)===true).length;
@@ -4767,6 +4775,12 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
   /* Bez ključeva rezultat može dati SAMO poslužitelj (free u ispitnom modu).
      Dok ga nema, ekran ne smije izmisliti ni postotak ni ocjenu — čeka se, a
      odgovori su u nacrtu, pa ni osvježavanje stranice ne pojede pokušaj. */
+  if(score&&score.awaitingSubmission)return e("div",{className:"results",role:"status",style:{textAlign:"center",paddingTop:40}},
+    e("h2",null,"Vježba je završena"),
+    Number.isFinite(score.pct)&&e("p",{style:{fontSize:18,fontWeight:700}},score.pct+" % · Ocjena "+score.grade+" · Točno "+score.cor+" od "+score.total),
+    e("p",{style:{color:"var(--muted)",margin:"12px 0 20px"}},(Number.isFinite(score.pct)?"Rješenja i rezultat po zadacima otvaraju":"Rezultat i rješenja vježbe otvaraju")+" se nakon prve predaje ovog ispita."),
+    score.serverSaved===false&&e("p",null,"Rezultat ove vježbe nije spremljen."),
+    e("button",{className:"btn btn-g",onClick:onBack},"← Natrag"));
   if(!score&&(waiting||failed))return e(Fragment,null,
     e("div",{className:"nav"},
       e("button",{className:"btn btn-g",style:{fontSize:13,padding:"6px 12px"},onClick:onBack},"← Natrag"),
@@ -4882,7 +4896,10 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
         manQ.length>0&&e("div",{style:{fontSize:11.5,color:"var(--muted)",marginTop:8}},
           "Sivo su pitanja koja se ne ocjenjuju automatski (kratki odgovori i eseji).")
       ),
-      locked&&wrongAutoQ.length>0&&e(LockedBlock,{label:"Pogrešni odgovori ("+wrongAutoQ.length+")",rows:4,minHeight:170,note:"Točni odgovori i obrazloženja dostupni su od Standard plana."}),
+      score?.repeated&&e("p",{role:"status"},"Vježba · Ocjena "+score.grade+" · "+score.pct+" %. Prvi službeni rezultat i percentil ostaju isti. Bez dodatnog XP-a."),
+      score?.officialAnswers&&e("details",null,e("summary",null,"Službeni odgovori"),
+        gradedN<QSR.length&&e("p",null,"Ocjena se odnosi na "+gradedN+" od "+QSR.length+" zadataka. Ostale odgovore usporedi sa službenima."),
+        exam.qs.map((q,i)=>score.officialAnswers[q.id]&&e("p",{key:q.id},(i+1)+". "+score.officialAnswers[q.id]))),
       !locked&&wrongAutoQ.length>0&&e("div",{style:{marginBottom:22}},
         e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",color:"var(--muted)",marginBottom:10}},"Pogrešni odgovori ("+wrongAutoQ.length+")"),
         e("div",{style:{display:"flex",flexDirection:"column",gap:6}},
@@ -4890,7 +4907,7 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
             style:{background:"var(--red-d)",border:"1px solid rgba(196,48,48,.2)",borderRadius:"var(--r)",padding:"10px 14px"}},
             e("div",{style:{fontSize:11,color:"var(--muted)",marginBottom:3}},TOPIC_LABELS[q.topic]||q.topic),
             e("div",{style:{fontSize:13,marginBottom:6,lineHeight:1.5}},q.q),
-            q.type==="mc"&&e("div",{style:{fontSize:12,display:"flex",flexWrap:"wrap",gap:8}},
+            q.type==="mc"&&q.sol&&e("div",{style:{fontSize:12,display:"flex",flexWrap:"wrap",gap:8}},
               e("span",{style:{color:"var(--red)"}},"✗ Tvoj: "+(answers[q.id]||"—")+" — "+(q.opts[LL.indexOf(answers[q.id])]||"bez odgovora")),
               e("span",{style:{color:"var(--green)"}},"✓ Točno: "+q.sol.cl+" — "+q.opts[LL.indexOf(q.sol.cl)])
             ),
@@ -4966,8 +4983,8 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
               ),
               e("div",{style:{fontSize:13,lineHeight:1.55,marginBottom:5}},q.q),
               ad&&e("div",{style:{fontSize:12,color:"var(--muted)"}},ad),
-              ok===false&&q.type==="mc"&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točno: "+q.sol.cl+" — "+q.opts[LL.indexOf(q.sol.cl)]),
-              ok===false&&q.type==="ms"&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točni: "+q.sol.cls.join(", ")),
+              ok===false&&q.type==="mc"&&q.sol&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točno: "+q.sol.cl+" — "+q.opts[LL.indexOf(q.sol.cl)]),
+              ok===false&&q.type==="ms"&&q.sol&&e("div",{style:{fontSize:12,color:"var(--green)",marginTop:4}},"✓ Točni: "+q.sol.cls.join(", ")),
               !isM&&hasKey(q)&&e(AnswerHelper,{q,show:true,autoExpand:false,onToggle:()=>{}})
             )
           )
@@ -5005,6 +5022,17 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
 
 function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,onPracticeErrors}){
   const QSX=exam.qs;
+  const [preview,setPreview]=useState({});
+  async function checkPreview(question){
+    try{
+      const data=await socSubmitToParent({examKey:exam.key, answers:{[question.id]:answers[question.id]}, checkOnly:true, examMode:false,attemptId:crypto.randomUUID()});
+      const id = question.id
+      const ok = data.scores[id]
+      const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
+        data.officialAnswers?.[id], data.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
+      setPreview(prev => ({ ...prev, [id]: text }))
+    }catch(err){ setPreview(prev=>({...prev,[question.id]:(err&&err.status===429&&err.message)||"Pokušaj ponovno."})); }
+  }
   // Nacrt se čita JEDNOM, pri montiranju — inicijalizator stanja se izvrši samo
   // tada, pa localStorage i Date.now() ne ulaze u svaki render.
   const draftKey=socDraftKey(exam.key,examMode,practice,timedPractice);
@@ -5022,6 +5050,8 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
   const[qTimes,setQTimes]=useState(()=>(draft&&draft.qTimes)||{});
   // Apsolutan trenutak isteka, ne preostale sekunde (vidi socReadDraft).
   const[deadline,setDeadline]=useState(()=>(draft&&draft.deadline)||null);
+  // Vrijeme je isteklo, a vježba traži još odgovora: nastavlja se bez mjerenja.
+  const[timeUp,setTimeUp]=useState(false);
   // Predaja na poslužitelj: stanje, greška i odbrojavanje do ponovnog pokušaja.
   const[serverScore,setServerScore]=useState(null);
   const[submitting,setSubmitting]=useState(false);
@@ -5216,7 +5246,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
     return map;
   }
   function localAggregate(){
-    const autoQ2=QSX.filter(x=>x.type!=="sa"&&x.type!=="es");
+    const autoQ2=QSX.filter(x=>x.type!=="sa"&&x.type!=="es"&&chk(x,answers[x.id])!==null);
     let cor2=0;autoQ2.forEach(x=>{if(chk(x,answers[x.id])===true)cor2++;});
     const pct2=autoQ2.length?Math.round(cor2/autoQ2.length*100):0;
     return {pct:pct2,grade:grade(pct2),cor:cor2,total:autoQ2.length,bodovi:null,
@@ -5240,6 +5270,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
     doneCalledRef.current=true;
     socClearDraft(draftKey);
     const scoreMap=(result.scores&&typeof result.scores==="object")?result.scores:{};
+    if(result.repeated||result.awaitingSubmission)return;
     if(onDone)onDone({
       pct:result.pct,grade:result.grade,cor:result.cor,total:result.total,
       examKey:exam.key,examLabel:exam.year+". "+exam.label,
@@ -5300,7 +5331,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
       attemptId:attemptIdRef.current,durationSec}).then(function(result){
       submittingRef.current=false;
       setSubmitting(false);setRetryIn(0);setSubmitError(null);
-      if(result){setServerScore(result);finalize(result,true);return;}
+      if(result){setServerScore(result);finalize(result,result.serverSaved!==false);return;}
       // Ruta je odgovorila, ali bez upotrebljivog rezultata. S ključevima se
       // pokušaj spašava lokalno; bez njih ekran mora ponuditi ponovni pokušaj,
       // a ne ostati zauvijek na „Ocjenjujemo…“.
@@ -5310,6 +5341,8 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
       submittingRef.current=false;
       setSubmitting(false);
       const status=(err&&err.status)||0;
+      // Vježba bez svih odgovora: povratak na zadatke, ne ekran s greškom.
+      if(status===422){setTimeUp(true);setDeadline(null);setDone(false);window.alert((err&&err.message)||"Odgovori na sve zadatke.");return;}
       const wait=status===429?((err&&err.retryAfterSec)||0):0;
       setSubmitError({message:(err&&err.message)||"Slanje rezultata nije uspjelo.",status,
         local:!!local});
@@ -5331,13 +5364,13 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
   // Rok se postavlja čim simulacija počne i od tada živi u nacrtu; ako je pri
   // montiranju već istekao (osvježavanje nakon isteka), predaja ide odmah.
   React.useEffect(()=>{
-    if(!timedRun||!draftKey||done)return undefined;
+    if(!timedRun||!draftKey||done||timeUp)return undefined;
     if(!deadline){setDeadline(Date.now()+TOTAL_SEC*1000);return undefined;}
     const left=deadline-Date.now();
     if(left<=0){if(submitRef.current)submitRef.current();return undefined;}
     const id=setTimeout(()=>{if(submitRef.current)submitRef.current();},left);
     return ()=>clearTimeout(id);
-  },[timedRun,draftKey,deadline,done]);
+  },[timedRun,draftKey,deadline,done,timeUp]);
 
   // Odgovori, vremena, rok i tekuće pitanje preživljavaju osvježavanje stranice;
   // briše ih tek konačan rezultat (finalize) ili istek TTL-a.
@@ -5525,7 +5558,10 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
           ),
           e("div",{className:"qnav"},
             e("button",{className:"btn btn-g",disabled:cur===0,title:"← tipka",onClick:()=>{recordTime(cur);const nc=cur-1;setCur(nc);setVisited(v=>({...v,[nc]:true}));if(!practice)setShownAnswers({});}},"← Prethodno"),
-            // Isto vrijedi za „Provjeri“: bez ključa gumb ne bi imao čime
+            practice&&!hasKey(q)&&!exam.awaitingSubmission&&e("button",{className:"btn btn-chk",onClick:()=>checkPreview(q)},"Provjeri"),
+            practice&&exam.awaitingSubmission&&e("span",{style:{fontSize:12,color:"var(--muted)"}},"Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita."),
+          practice&&preview[q.id]&&e("span",{role:"status"},preview[q.id]),
+          // Isto vrijedi za „Provjeri“: bez ključa gumb ne bi imao čime
             // provjeriti, pa bi tiho ne radio ništa.
             practice&&!isRev&&hasKey(q)&&hasAns(answers[q.id])&&e("button",{className:"btn btn-chk",title:"Enter ili Space",onClick:()=>setRev(p=>({...p,[q.id]:true}))},"Provjeri"),
             cur<QSX.length-1
@@ -5941,7 +5977,7 @@ function TopicFilterScreen({onStart, onBack}){
   // Compute matching questions from ALL exams
   const matchingQs = React.useMemo(()=>{
     const qs = [];
-    Object.values(EXAMS).forEach(exam=>{
+    socUnlockedExams().forEach(exam=>{
       if(!selYears.has(exam.year)) return;
       if(!selSeasons.has(exam.season)) return;
       exam.qs.forEach(q=>{
@@ -6088,7 +6124,7 @@ function generateVirtualExam(){
   const targets = {mc:14, ms:9, mat:4, fb:4, sa:4, es:5};
   const pools = {mc:[], ms:[], mat:[], fb:[], sa:[], es:[]};
 
-  Object.values(EXAMS).forEach(exam=>{
+  socUnlockedExams().forEach(exam=>{
     exam.qs.forEach(q=>{
       if(pools[q.type]) pools[q.type].push({...q, _examKey:exam.key});
     });
@@ -6284,7 +6320,7 @@ function sm2Update(card, quality){
 function getSrsDueCards(srsData){
   const tod = today_ord();
   const allMC = [];
-  Object.values(EXAMS).forEach(exam=>{
+  socUnlockedExams().forEach(exam=>{
     exam.qs.forEach(q=>{
       if(q.type!=="mc") return;
       const key = exam.key+"__"+q.id;
@@ -6871,7 +6907,7 @@ function FlashcardScreen({onBack}){
   // Build flashcard pool from all MC questions with exp
   const allCards=React.useMemo(()=>{
     const pool=[];
-    Object.values(EXAMS).forEach(exam=>{
+    socUnlockedExams().forEach(exam=>{
       exam.qs.forEach(q=>{
         if((q.type==="mc"||q.type==="sa")&&(q.exp||q.sol?.ans)){
           pool.push({...q,_examKey:exam.key,_examYear:exam.year,_examLabel:exam.label});
@@ -7077,7 +7113,8 @@ function BookmarksScreen({onBack, onStartSession}){
 
   function startSession(){
     if(filtered.length===0) return;
-    const qs=filtered.map(b=>({...b.q,_examKey:b.examKey}));
+    const qs=filtered.filter(b=>hasKey(b.q)).map(b=>({...b.q,_examKey:b.examKey}));
+    if(!qs.length){window.alert(SOC_PRACTICE_LOCKED);return;}
     const shuffled=[...qs].sort(()=>Math.random()-.5);
     onStartSession({key:"bookmarks_session",year:"Bookmarci",season:"session",label:"Bookmarci — vježbanje",qs:shuffled.slice(0,40)});
   }
@@ -7174,9 +7211,9 @@ function ErrorsScreen({userData, onStart, onBack}){
       const exam = EXAMS[err.examKey];
       if(!exam) return null;
       const q = exam.qs.find(q=>String(q.id)===String(err.qid));
-      return q ? {...q, _examKey:err.examKey} : null;
+      return hasKey(q) ? {...q, _examKey:err.examKey} : null;
     }).filter(Boolean);
-    if(qs.length===0) return;
+    if(qs.length===0){window.alert(SOC_PRACTICE_LOCKED);return;}
     const shuffled = [...qs].sort(()=>Math.random()-.5);
     onStart({key:"errors_session", year:"Greške", season:"session", label:"Greške — ponavljanje", qs:shuffled});
   }
@@ -7613,17 +7650,17 @@ function App(){
         setExamKey(vex.key);
         setScreen("filter_session");
         window.scrollTo(0,0);
-      });
+      },true);
       return;
     }
-    withAllExams("Učitavamo banku pitanja…",function(){setScreen("filter");window.scrollTo(0,0)});
+    withAllExams("Učitavamo banku pitanja…",function(){setScreen("filter");window.scrollTo(0,0)},true);
   }
-  function goErrors(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("errors");window.scrollTo(0,0)})}
+  function goErrors(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("errors");window.scrollTo(0,0)},true)}
   function goBrowse(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("browse");window.scrollTo(0,0)})}
   function goBookmarks(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("bookmarks");window.scrollTo(0,0)})}
-  function goFlashcards(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("flashcards");window.scrollTo(0,0)})}
-  function goDailyChallenge(){if(!socFeatureGate())return;withAllExams("Slažemo dnevni izazov…",function(){setScreen("daily");window.scrollTo(0,0)})}
-  function goSRS(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("srs");window.scrollTo(0,0)})}
+  function goFlashcards(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("flashcards");window.scrollTo(0,0)},true)}
+  function goDailyChallenge(){if(!socFeatureGate())return;withAllExams("Slažemo dnevni izazov…",function(){setScreen("daily");window.scrollTo(0,0)},true)}
+  function goSRS(){if(!socFeatureGate())return;withAllExams("Učitavamo banku pitanja…",function(){setScreen("srs");window.scrollTo(0,0)},true)}
   function goPDFReport(){if(!socFeatureGate())return;setScreen("pdf_report");window.scrollTo(0,0)}
   function goGuide(){setScreen("guide");window.scrollTo(0,0)}
   function goFilterSession(virtualExam){
@@ -7649,6 +7686,7 @@ function App(){
   }
   function goPracticeExamErrors(wrongQs, srcExam){
     if(!socFeatureGate())return;
+    if(!wrongQs.every(hasKey)){window.alert(SOC_PRACTICE_LOCKED);return;}
     // Start a practice session with only the wrong questions from this exam
     const virtualExam = {
       key:"exam_errors_session",
@@ -7709,20 +7747,22 @@ function App(){
      Bookmarci, Dnevni izazov, Virtualni ispit). Svi su Standard sadržaj, pa
      socFeatureGate stoji PRIJE ovog poziva — free korisnik nikad ne pokrene
      skupni dohvat (ODLUKA 4). Roditelj ga za free i odbija, ali gate je prvi. */
-  function withAllExams(label,run){
+  // `practice`: vježba složena od zadataka iz predanih ispita.
+  function withAllExams(label,run,practice){
     const token=++loadToken.current;
     setExamLoadError(null);
     setExamLoading({label:label||"Učitavamo banku pitanja…"});
     socRequestAllExams().then(function(){
       if(loadToken.current!==token)return;
       setExamLoading(null);
+      if(practice&&!socUnlockedExams().length){setExamLoadError({message:SOC_PRACTICE_LOCKED,retry:null});return;}
       run();
     },function(err){
       if(loadToken.current!==token)return;
       setExamLoading(null);
       setExamLoadError({
         message:(err&&err.message)||"Dohvat ispita nije uspio.",
-        retry:function(){withAllExams(label,run);}
+        retry:function(){withAllExams(label,run,practice);}
       });
     });
   }
@@ -7739,7 +7779,7 @@ function App(){
       setExamKey(vex.key);
       setScreen("virtual_exam");
       window.scrollTo(0,0);
-    });
+    },true);
   }
   function goExamMode(k){var kk=k||pendingExamKey||"2010_ljeto";withExam(kk,"exam","Pripremamo simulaciju…",function(){setExamKey(kk);setScreen("exammode");window.scrollTo(0,0)})}
   function goHome(){setExamLoadError(null);setScreen("home");window.scrollTo(0,0)}
@@ -7950,7 +7990,12 @@ function App(){
       var allow=null;
       if(d.allowed){ allow=new Set(); for(var i=0;i<d.allowed.length;i++) allow.add(d.allowed[i]); }
       var prev=window.__SOC_BRIDGE__||{};
-      var next={tier:d.tier||"free",allowed:allow,freeExam:!!d.freeExam,lockResults:!!d.lockResults};
+      // Pri promjeni računa ili prava odbaci aktivni ispit i cijelu banku.
+      if(Object.hasOwn(prev,"account") && (prev.account!==d.account || prev.tier!==d.tier)){
+        window.location.reload();
+        return;
+      }
+      var next={account:d.account,tier:d.tier||"free",allowed:allow,freeExam:!!d.freeExam,lockResults:!!d.lockResults};
       window.__SOC_BRIDGE__=next;
       stopReady();
       // Roditelj tier razrješava asinkrono i CONFIG šalje pri svakoj promjeni —

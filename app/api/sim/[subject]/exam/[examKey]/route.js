@@ -1,37 +1,11 @@
-// app/api/sim/[subject]/exam/[examKey]/route.js
-// ─────────────────────────────────────────────────────────────────────────────
-// ADR-001: JEDNA ruta za isporuku ispita svim predmetima.
-//
-//   GET /api/sim/<predmet>/exam/<examKey>?mode=exam|practice
-//   → { key, meta, texts, qs, keys: 'none' | 'partial' | 'full' }
-//
-// `keys` je opis onoga što je u payloadu, ne zahtjev klijenta:
-//   'full'    — svako pitanje nosi ključ (plaćeni tier, i to samo za ispite iz
-//               allowedExamKeys tog tiera)
-//   'partial' — dio pitanja nosi ključ (free vježbanje: prvih FREE_LIMIT)
-//   'none'    — nijedno pitanje nema ključ (free ispitni mod)
-// Klijentski prekidač ostaje `const hasKeys = qs.some(q => q && q.sol)`, pa mu
-// 'partial' ne treba posebno rukovanje.
-//
-// ODLUKE VLASNIKA (1) i (5): u ISPITNOM modu free korisnik nikad ne dobiva
-// sol/exp/why/steps — ocjenu daje ocjenjivačka ruta. U VJEŽBANJU dobiva pune
-// podatke za prvih FREE_LIMIT pitanja tog ispita, jer je to isti javni preview
-// koji mu paywall ionako pokazuje (dalje od FREE_LIMIT ne može ni doći).
-//
-// Da taj izuzetak ne postane skupni ispis banke, drže ga tri stvari: skupni
-// dohvat ide s `mode=exam` (examsLoader BULK_MODE), ekrani nad cijelom bankom su
-// za free zaključani, a ovdje free korisnik ima kvotu dohvata ispita po satu.
-//
-// Tier se čita ISKLJUČIVO iz baze. Ni query string, ni tijelo, ni bridge.
-// Zaglavlja su `private, no-store` + `Vary: Cookie` jer je odgovor tier-ovisan:
-// s javnim kešom bi CDN plaćeni payload posluživao free korisniku.
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
+import { officialResult } from '@/lib/exam-secrets/official-result'
 import { asKeySet, getAdapter } from '@/lib/exam-secrets/registry'
-import { countLeavesIn, mergeSecretsWithAllowance, stripQuestions } from '@/lib/exam-secrets'
-import { UNLIMITED, freeLeafAllowance } from '@/lib/exam-secrets/free-policy'
+import { mergeSecretsWithAllowance, countLeavesIn, stripQuestions } from '@/lib/exam-secrets'
+import { UNLIMITED, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
 import { consumeRateLimitSlots } from '@/lib/rate-limit'
 import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
 import {
@@ -84,6 +58,10 @@ export async function GET(request, { params } = {}) {
   const supabase = await createClient()
   const { data: auth } = await supabase.auth.getUser()
   const user = auth?.user
+  if (!user && new URL(request.url).searchParams.get('mode') === 'guest' && ['eng','soc','mat','hrv'].includes(subject)) {
+    const { guestExam } = await import('@/lib/exam-secrets/guest')
+    return guestExam(request, subject, examKey)
+  }
   if (!user) return fail('Prijava je obavezna.', 401)
   if (subject === 'bio' && !isBiologyExamAvailable()) return fail('Predmet nije dostupan.', 404)
 
@@ -103,10 +81,6 @@ export async function GET(request, { params } = {}) {
   const paid = isPaidTier(tier)
   if (subject === 'bio' && !canAccessBiologyExam(paid)) return fail('Ovaj ispit nije dostupan za tvoj paket.', 403)
 
-  // Kvota dohvata za free: vježbanje mu nosi ključ za prvih FREE_LIMIT pitanja
-  // (ODLUKA 5), pa bez stropa isti preview postaje ispis cijele banke — 70 poziva
-  // = 210 punih rješenja. Plaćeni tier nije ograničen: ekrani nad cijelom bankom
-  // rade 70 dohvata odjednom i to im je zadano ponašanje.
   if (!paid) {
     const quota = await consumeRateLimitSlots(
       user.id,
@@ -128,32 +102,28 @@ export async function GET(request, { params } = {}) {
   // poluprebačenog adaptera i free korisnika s ključevima u pregledniku.
   const publicQs = stripQuestions(exam.qs, adapter.publicFields)
 
-  // Kvota i `keys` se broje po LISTOVIMA, ne po stavkama na vrhu popisa: jedna
-  // canonical `passage_group` nosi pet pitanja, pa bi brojanje po vrhu od „prva
-  // 3 pitanja“ tiho napravilo 15. Predmeti bez djece (eng, soc) time dobivaju
-  // isti rezultat kao i prije.
-  const totalLeaves = countLeavesIn(publicQs)
-
-  const allowed = asKeySet(adapter.allowedExamKeys(tier))
-  const paidMayHaveKeys = paid && (allowed === null || allowed.has(examKey))
-  // Biologija koristi poslužiteljsko ocjenjivanje za svaki paket.
-  const allowance = subject === 'bio' ? 0 : paidMayHaveKeys ? UNLIMITED : freeLeafAllowance(subject, examKey, mode)
-
-  let qs = publicQs
-  let merged = 0
-  if (allowance > 0) {
-    const secrets = await adapter.loadSecrets(examKey)
-    if (secrets) {
-      const result = mergeSecretsWithAllowance(publicQs, secrets, allowance)
-      qs = result.qs
-      merged = result.mergedLeaves
+  let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
+  let keys = 'none'
+  let awaitingSubmission = false
+  if (mode === 'practice' && ['eng', 'soc'].includes(subject)) {
+    const allowed = asKeySet(adapter.allowedExamKeys(tier))
+    const permitted = paid && (allowed === null || allowed.has(examKey))
+    // Rješenja u vježbi tek nakon prve predaje ovog ispita, na svim planovima.
+    const official = await officialResult(supabase, user.id, subject, examKey)
+    if (official.error) return fail('Vježbanje trenutno nije dostupno.', 503)
+    awaitingSubmission = !official.data
+    if (permitted && official.data) {
+      const secrets = await adapter.loadSecrets(examKey)
+      if (!secrets) return fail('Vježbanje trenutno nije dostupno.', 503)
+      const merged = mergeSecretsWithAllowance(publicQs, secrets, UNLIMITED)
+      qs = merged.qs
+      keys = merged.mergedLeaves >= countLeavesIn(publicQs) ? 'full' : merged.mergedLeaves ? 'partial' : 'none'
     }
   }
 
-  const keys = merged === 0 ? 'none' : merged >= totalLeaves ? 'full' : 'partial'
-
   return NextResponse.json(
-    { key: exam.key ?? examKey, meta: exam.meta ?? {}, texts: exam.texts ?? {}, qs, keys, ...version },
+    { key: exam.key ?? examKey, meta: exam.meta ?? {}, texts: exam.texts ?? {}, qs, keys,
+      ...(awaitingSubmission && { awaitingSubmission }), ...version },
     { headers: HEADERS },
   )
 }

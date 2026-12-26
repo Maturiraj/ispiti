@@ -4,7 +4,7 @@ import React, { useEffect, useState, useMemo, useRef, lazy, Suspense } from 'rea
 import { useAuth } from '@/lib/hooks/useAuth'
 import { SimulatorPreviewGate, LockedAnalysisSection, LockedResultsBlock, buildUserAccess } from '@/components/discere/paywall'
 import { FREE_LIMIT, canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers'
-import { getExamsIndex, getLoadedSync, isExamLoaded, isRazinaLoaded, loadExamByKey, loadRazina, RAZINE } from '@/lib/engleski-simulator/examsLoader'
+import { getExamsIndex, createExamsLoader, RAZINE } from '@/lib/engleski-simulator/examsLoader'
 import { chk, grade, calcXpGain, scoreLookup, updateStreak, validateUserData, validateBookmarks } from '@/lib/engleski-simulator/scoring'
 import { submitGrade, newAttemptId, gradeErrorMessage } from '@/lib/engleski-simulator/gradeClient'
 import { GRADE_AUTO_RETRY_MAX_SEC } from '@/lib/exam-secrets/grade-policy'
@@ -61,6 +61,8 @@ const FULL_EXAMS_SCREENS = ['stats', 'browse', 'errors', 'bookmarks', 'daily', '
 // na točne odgovore, a usput bi za svaki ulazak povlačio svih 70 ispita. Politika
 // ih je ionako svrstala u Standard (dizajn: "FREE KORISNIK GUBI FUNKCIJE …
 // preskočiti ih, NE pozvati s praznim ulazom"), pa su odsad ovdje.
+/** Vježbe složene iz više ispita: otvaraju se nakon prve predaje barem jednog. */
+const PRACTICE_POOL_SCREENS = ['daily', 'filter', 'virtual_exam', 'errors', 'vocab']
 const PAID_SCREENS = ['browse', 'vocab', 'bookmarks', 'errors', 'analytics', 'pdf_report', 'daily', 'filter', 'compare', 'virtual_exam']
 
 const PAID_SCREEN_COPY = {
@@ -168,7 +170,7 @@ function playSound(type) {
 // ── generateVirtualExam ──
 function generateVirtualExam(EXAMS) {
   const targets = { mc: 16, mat: 6, fb: 10, sa: 1 }
-  const allKeys = Object.keys(EXAMS)
+  const allKeys = Object.keys(unlockedExams(EXAMS))
   const usedIds = new Set()
   function pickType(type, count) {
     const pool = allKeys.flatMap(k => (EXAMS[k].qs || []).filter(q => q.type === type && !usedIds.has(q.id)).map(q => ({ ...q, _examKey: k })))
@@ -185,6 +187,11 @@ function generateVirtualExam(EXAMS) {
     .map((q, i) => ({ ...q, id: 'v' + i + '_' + (q.id ?? 'q') }))
   const key = 'virtual_' + Date.now()
   return { key, year: new Date().getFullYear(), season: 'virtualni', label: 'Virtualni ispit', razina: deriveRazina(qs, EXAMS), qs }
+}
+
+/** Ispiti čija su rješenja otvorena; vježbe se slažu samo od njihovih zadataka. */
+function unlockedExams(EXAMS) {
+  return Object.fromEntries(Object.entries(EXAMS || {}).filter(([, exam]) => hasFullKeys(exam)))
 }
 
 function AnalyticsPanel({ userData, defaultTab, onFilter, onFilterSession }) {
@@ -339,8 +346,27 @@ function readExamDraft(draftKey) {
       // osvježavanje vratilo pun timer i ponovno otvorilo već zatvoreni blok.
       deadline: Number.isFinite(parsed.deadline) ? parsed.deadline : null,
       blockIdx: Number.isInteger(parsed.blockIdx) && parsed.blockIdx > 0 ? parsed.blockIdx : 0,
+      // Ista predaja nakon osvježavanja mora nositi isti otisak.
+      attempt: typeof parsed.attempt?.id === 'string' ? parsed.attempt : null,
     }
   } catch { return null }
+}
+
+/**
+ * Otisak predaje za ove odgovore. Isti odgovori zadržavaju otisak i nakon
+ * osvježavanja ili nastavka; promijenjeni odgovori su nova predaja.
+ */
+function attemptFor(previous, answers) {
+  const key = JSON.stringify(answers || {})
+  return previous?.id && previous.answers === key ? previous : { id: newAttemptId(), answers: key }
+}
+
+function rememberAttempt(draftKey, attempt) {
+  if (!draftKey) return
+  try {
+    const saved = JSON.parse(localStorage.getItem(draftKey) || 'null') || { at: Date.now() }
+    localStorage.setItem(draftKey, JSON.stringify({ ...saved, attempt }))
+  } catch {}
 }
 
 function clearExamDraft(draftKey) {
@@ -369,6 +395,29 @@ const SNAPSHOT_DEBOUNCE_MS = 400
 // iz kojeg se podižu početni odgovori i pozicija; 'resumeSeconds' je preostalo
 // vrijeme tekuće ispitne cjeline, već izračunato u roditelju (endsAt − now) da se
 // Date.now() ne zove tijekom rendera.
+/** Vježba prije prve predaje: ukupan rezultat bez podataka po zadatku. */
+function PracticeTotals({ totals, onExit }) {
+  return (
+    <div style={{ maxWidth: 560, margin: '0 auto', padding: '40px 20px', textAlign: 'center' }} role="status">
+      <h2 style={{ fontSize: 20, marginBottom: 10 }}>Vježba je završena</h2>
+      {Number.isFinite(totals.pct) && <p style={{ fontSize: 18, fontWeight: 700 }}>{totals.pct} % · Ocjena {totals.grade} · Točno {totals.cor} od {totals.total}</p>}
+      <p style={{ color: 'var(--muted)', margin: '12px 0 20px' }}>
+        {Number.isFinite(totals.pct) ? 'Rješenja i rezultat po zadacima otvaraju' : 'Rezultat i rješenja vježbe otvaraju'} se nakon prve predaje ovog ispita.
+      </p>
+      {totals.serverSaved === false && <p>Rezultat ove vježbe nije spremljen.</p>}
+      <button className="btn btn-g" onClick={onExit}>← Natrag</button>
+    </div>
+  )
+}
+
+/** Na koliko se zadataka ocjena odnosi, kad dio ispita traži ručnu provjeru. */
+function GradedNote({ scores }) {
+  const all = Object.values(scores)
+  const graded = all.filter(v => typeof v === 'boolean').length
+  if (graded === all.length) return null
+  return <p>Ocjena se odnosi na {graded} od {all.length} zadataka. Ostale odgovore usporedi sa službenima.</p>
+}
+
 export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit, onDone, userAccess, isPro, examLookup, soundOn, onBookmarkChange, resume = null, resumeSeconds = null }) {
   const qs = useMemo(() => exam?.qs || [], [exam])
   // NAČIN RADA JE DIO KLJUČA: bez njega vježbanje (u kojem „Provjeri“ pokazuje
@@ -396,7 +445,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   ))
   // Predaja na poslužiteljsko ocjenjivanje: 'submitting' drži gumb zauzetim,
   // 'submitError' zadržava odgovore i nudi ponovni pokušaj (nakon isteka timera
-  // druge šanse nema), a 'attemptIdRef' čini ponovni pokušaj idempotentnim —
+  // druge šanse nema), a 'attemptRef' čini ponovni pokušaj idempotentnim —
   // isti id ne troši budžet od 5 ocijenjenih predaja po ispitu u 24 h.
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
@@ -408,7 +457,9 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // prikaz o tome ne ovisi (gumb i poruka čitaju samo 'retryIn'), a okidanje se
   // događa u callbacku odbrojavanja — ne u tijelu efekta.
   const autoRetryRef = useRef(false)
-  const attemptIdRef = useRef(null)
+  // Čita se i pri nastavku sa snapshotom, koji otisak ne nosi.
+  const [savedAttempt] = useState(() => readExamDraft(draftKey)?.attempt ?? null)
+  const attemptRef = useRef(savedAttempt)
   const finishRef = useRef(null)
 
   // Simulacija ide blok po blok prema NCVVO strukturi razine (viša 70/75/35,
@@ -416,6 +467,10 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // Prekidač iz ADR-a: ima li payload ijedan ključ. Bez njega nema ni "Provjeri"
   // ni AnswerHelpera ni previewScorea — gumb koji tiho ne radi ništa gori je od
   // gumba kojeg nema, a preview bi tvrdio "0 od 3 točno" i kad su sva tri točna.
+  // Povratna informacija s poslužitelja u vježbi bez ključeva: qid → tekst.
+  const [feedback, setFeedback] = useState({})
+  // Ukupan rezultat vježbe prije prve predaje ispita.
+  const [totals, setTotals] = useState(null)
   const hasKeys = useMemo(() => qs.some(x => x && x.sol), [qs])
   // `hasKeys` je dovoljan za "Provjeri"/AnswerHelper: free vježbanje dobiva ključ
   // za prvih FREE_LIMIT pitanja, a dalje od njih paywall ionako ne pušta.
@@ -541,7 +596,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (!draftKey) return
     if (!Object.keys(answers).length && !Object.keys(qTimes).length && !deadline) return
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx }))
+      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx, attempt: attemptRef.current }))
     } catch {}
   }, [draftKey, answers, qTimes, deadline, bIdx])
 
@@ -575,6 +630,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
       </div>
     )
   }
+
+  if (totals) return <PracticeTotals totals={totals} onExit={onExit} />
 
   const q = qs[curIdx]
   const bkKey = `${exam.key}_${q.id}`
@@ -625,7 +682,18 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     else goToBlock(bIdx + 1)
   }
 
-  function checkAnswer() {
+  async function checkAnswer() {
+    if (!hasKeys && !examMode) {
+      try {
+        const result = await submitGrade({examKey:exam.key, answers:{[q.id]:answers[q.id]}, checkOnly:true, examMode:false, attemptId:crypto.randomUUID()})
+        const id = q.id
+      const ok = result.scores[id]
+      const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
+        result.officialAnswers?.[id], result.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
+      setFeedback(prev => ({ ...prev, [id]: text }))
+      } catch (error) { showToast(gradeErrorMessage(error)) }
+      return
+    }
     setRev(prev => ({ ...prev, [q.id]: true }))
   }
 
@@ -667,7 +735,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   /** Rezultat slaže zajednički modul — isti zapis daje i automatska predaja
    * istekle sesije u roditelju (lib/engleski-simulator/examResult.js). */
   function buildResult(server) {
-    return buildExamResult(exam, answers, qTimes, examMode, server, attemptIdRef.current)
+    return buildExamResult(exam, answers, qTimes, examMode, server, attemptRef.current?.id ?? null)
   }
 
   // Predaja je kraj sesije — snapshot i nacrt više nemaju što nastaviti. Briše
@@ -688,7 +756,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (submitting) return
     if (!gradedOnServer) { endSession(); onDone(buildResult(null)); return }
 
-    if (!attemptIdRef.current) attemptIdRef.current = newAttemptId()
+    attemptRef.current = attemptFor(attemptRef.current, answers)
+    rememberAttempt(draftKey, attemptRef.current)
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -697,12 +766,13 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
         answers,
         qTimes,
         examMode,
-        attemptId: attemptIdRef.current,
+        attemptId: attemptRef.current.id,
       })
       setSubmitting(false)
       setRetryIn(0)
       autoRetryRef.current = false
       endSession()
+      if (server.awaitingSubmission) { setTotals(server); return }
       onDone(buildResult(server))
     } catch (err) {
       setSubmitting(false)
@@ -793,6 +863,9 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
           })}
         </div>
       )}
+      {!examMode && exam.awaitingSubmission && (
+        <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 12 }}>Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita.</p>
+      )}
       <SimulatorPreviewGate
         userAccess={userAccess}
         currentQuestionIndex={curIdx}
@@ -838,7 +911,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
                 {q.type === 'fb' && <FbQ q={q} a={answers[q.id]} setA={setAnswer} rev={!!rev[q.id]} />}
                 {(q.type === 'sa' || q.type === 'es') && <SaQ q={q} a={answers[q.id]} setA={setAnswer} rev={!!rev[q.id]} />}
 
-                {!!rev[q.id] && <FeedbackBox q={q} a={answers[q.id]} rev={true} />}
+                {!hasKeys && feedback[q.id] && <p role="status">{feedback[q.id]}</p>}
+                {!!rev[q.id] && hasKeys && <FeedbackBox q={q} a={answers[q.id]} rev={true} />}
                 {!examMode && hasKeys && <AnswerHelper key={q.id} isPro={isPro} q={q} show={!!rev[q.id]} autoExpand={false} onToggle={checkAnswer} />}
               </>
             )}
@@ -846,7 +920,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               {/* Bez ključa "Provjeri" ne može ništa pokazati; za zaključano
                   pitanje ostaje jer vodi na paywall, a to je njegov jedini posao. */}
-              {!examMode && !rev[q.id] && (hasKeys || isLocked) && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
+              {!examMode && !rev[q.id] && (isLocked || !exam.awaitingSubmission) && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
               <button className="btn btn-g" disabled={pos <= 0} onClick={() => goToPos(pos - 1)}>← Prethodno</button>
               <button className="btn btn-g" disabled={pos < 0 || pos >= visIdx.length - 1} onClick={() => goToPos(pos + 1)}>Sljedeće →</button>
               <button className="btn btn-gold" style={{ marginLeft: 'auto' }} disabled={submitting} onClick={() => {
@@ -922,6 +996,12 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
 
 export default function EngleskiSimulator() {
   const { user, isPro, isPaid } = useAuth()
+  return <ExamSession key={JSON.stringify([user?.id,isPaid,isPro])} user={user} isPaid={isPaid} isPro={isPro} />
+}
+
+function ExamSession({ user, isPro, isPaid }) {
+  const [loader] = useState(() => createExamsLoader())
+  const { getLoadedSync, isExamLoaded, isRazinaLoaded, loadExamByKey, loadRazina } = loader
   const userAccess = useMemo(() => buildUserAccess({ user, isPro, isPaid }), [user, isPro, isPaid])
   const canSeeAnalysis = canSeeDiscereAnalysis(userAccess)
 
@@ -934,6 +1014,7 @@ export default function EngleskiSimulator() {
   const [examAnswers, setExamAnswers] = useState({})
   // Mapa točno/netočno po pitanju iz odgovora ocjenjivačke rute. Dok postoji,
   // Results i sve razrade rade iz nje, a ne iz ključeva — jedini izvor istine.
+  const [official, setOfficial] = useState(null)
   const [examScores, setExamScores] = useState(null)
   const [userData, setUserData] = useState(() => {
     try {
@@ -969,6 +1050,7 @@ export default function EngleskiSimulator() {
   const [showGuide, setShowGuide] = useState(false)
 
   const examLookup = useMemo(() => ({ ...examsMap, ...extraExams }), [examsMap, extraExams])
+  const practiceMap = useMemo(() => unlockedExams(examsMap), [examsMap])
 
   // Kad je ispit ocijenio poslužitelj, Results i sve razrade gledaju njegovu
   // mapu točno/netočno; bez nje (virtualne sesije) vrijedi lokalni `chk`.
@@ -1052,7 +1134,14 @@ export default function EngleskiSimulator() {
       navigate('locked')
       return
     }
-    ensureAllExams(then || (() => navigate(target)))
+    ensureAllExams(map => {
+      if (PRACTICE_POOL_SCREENS.includes(target) && !Object.keys(unlockedExams(map)).length) {
+        navigate('practice_locked')
+        return
+      }
+      if (then) then(map)
+      else navigate(target)
+    })
   }
 
   // Skupni dohvat cijele banke (70 zahtjeva) ima smisla samo za tier koji smije
@@ -1240,7 +1329,10 @@ export default function EngleskiSimulator() {
   async function submitExpiredSession(ex, snap, map, attemptId) {
     if (autoSubmitRef.current) return
     autoSubmitRef.current = true
-    const id = attemptId || newAttemptId()
+    const draftKey = examDraftKey(ex.key, true)
+    const attempt = attemptFor(readExamDraft(draftKey)?.attempt, snap.answers)
+    const id = attemptId || attempt.id
+    if (!attemptId) rememberAttempt(draftKey, attempt)
     try {
       const server = await submitGrade({
         examKey: ex.key,
@@ -1353,6 +1445,7 @@ export default function EngleskiSimulator() {
     setQTimes(result.qTimes || {})
     // Ocjenu je dao poslužitelj → njegova mapa točno/netočno vrijedi svugdje
     // gdje se prije zvao `chk`. Bez nje (virtualne sesije) ostaje lokalni put.
+    setOfficial(result.officialAnswers ? { grade: result.grade, pct: result.pct, details: result.details, repeated: result.repeated, key: result.examKey, values: result.officialAnswers } : null)
     setExamScores(result.scores || null)
     const chkFn = result.scores ? scoreLookup(result.scores) : chk
     // Sesija je gotova — nema više što nastaviti. Briše se SAMO zapis ovog
@@ -1364,6 +1457,7 @@ export default function EngleskiSimulator() {
       setResumeCard(null)
       setResumeFor(null)
     }
+    if (result.repeated) return navigate(navigateTo)
     // Build topic_breakdown
     const topic_breakdown = {}
     const ex = result.qs ? { qs: result.qs } : lookup[result.examKey]
@@ -1557,14 +1651,26 @@ export default function EngleskiSimulator() {
           )
           return (
             <>
+            {official?.key === selectedExam.key && official?.repeated && <p role="status">Vježba · Ocjena {official.grade} · {official.pct} %. Prvi službeni rezultat i percentil ostaju isti. Bez dodatnog XP-a.</p>}
+            {official?.key === selectedExam.key && official && (
+              <details style={{ padding: 16 }}>
+                <summary>Službeni odgovori</summary>
+                {examScores && <GradedNote scores={examScores} />}
+                {selectedExam.qs.map((q,i) => official.values[q.id] &&
+                  <p key={q.id}>{i+1}. {official.values[q.id]}</p>)}
+              </details>
+            )}
             <Results
-              exam={selectedExam}
+              exam={isPaid && official?.key === selectedExam.key && official.details
+                ? { ...selectedExam, qs: selectedExam.qs.map(q => ({ ...q, ...official.details[q.id] })) }
+                : selectedExam}
               answers={examAnswers}
               qTimes={qTimes}
               userData={userData}
               onBack={goBack}
               onPracticeErrors={(wrongQs, srcExam) => {
                 if (!wrongQs?.length) return
+                if (!wrongQs.every(q => q.sol)) { navigate('practice_locked'); return }
                 // _examKey zadržava ključ izvornog ispita da AudioPlayer nađe snimku
                 // (ključ sesije 'exam_errors_session' nije u audio-map.json).
                 const tagged = wrongQs.map(q => (q._examKey ? q : { ...q, _examKey: srcExam.key }))
@@ -1627,23 +1733,35 @@ export default function EngleskiSimulator() {
             <ErrorsScreen 
               userData={userData}
               onStart={ve => {
+                if (!ve.qs.length) { navigate('practice_locked'); return }
                 setExtraExams(prev => ({ ...prev, [ve.key]: ve }))
                 setSelectedExamKey(ve.key)
                 setExamMode(false)
                 navigate('exam')
               }}
               onBack={goBack}
-              examsMap={examsMap}
+              examsMap={practiceMap}
               topicLabels={TOPIC_LABELS}
               fisherYates={fisherYates}
             />
           )
         
+        case 'practice_locked':
+          return (
+            <div className="eng-sim"><div className="sim-card" style={{ textAlign: 'center' }}>
+              <h2 style={{ fontSize: 16, marginBottom: 8 }}>Prvo predaj jedan ispit</h2>
+              <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 20 }}>Ova se vježba slaže od zadataka iz ispita koje si već predao/la.</p>
+              <button className="btn btn-g" onClick={goBack}>← Natrag</button>
+            </div></div>
+          )
+
         case 'bookmarks':
           return (
             <BookmarksScreen 
               onBack={goBack}
-              onStartSession={ve => {
+              onStartSession={session => {
+                const ve = { ...session, qs: session.qs.filter(q => q.sol) }
+                if (!ve.qs.length) { navigate('practice_locked'); return }
                 setExtraExams(prev => ({ ...prev, [ve.key]: ve }))
                 setSelectedExamKey(ve.key)
                 setExamMode(false)
@@ -1661,7 +1779,7 @@ export default function EngleskiSimulator() {
           return (
             <DailyChallengeScreen
               userData={userData}
-              examsMap={examLookup}
+              examsMap={practiceMap}
               userAccess={userAccess}
               onBack={goBack}
               onDone={result => onExamDone(result, { navigateTo: 'home' })}
@@ -1689,7 +1807,7 @@ export default function EngleskiSimulator() {
         }
 
         case 'vocab':
-          return <VocabScreen userData={userData} onBack={goBack} examsMap={examLookup} />
+          return <VocabScreen userData={userData} onBack={goBack} examsMap={practiceMap} />
 
         case 'compare':
           return <CompareScreen userData={userData} onBack={goBack} examsMap={examLookup} />
@@ -1705,7 +1823,7 @@ export default function EngleskiSimulator() {
             <TopicFilterScreen
               userData={userData}
               onBack={goBack}
-              examsMap={examsMap}
+              examsMap={practiceMap}
               onStartExam={({ qs, label, isFiltered }) => {
                 const key = 'filter_session_' + Date.now()
                 const fExam = { key, year: new Date().getFullYear(), season: 'filter', label, razina: deriveRazina(qs, examsMap), qs }

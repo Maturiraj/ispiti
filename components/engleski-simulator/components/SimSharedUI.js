@@ -201,7 +201,8 @@ export function MatQ({ q, a, setA, rev }) {
     if (rev || !activeLeft) return
     const usedBy = Object.entries(cur).find(([k, v]) => v === opt && k !== activeLeft)?.[0]
     const newA = { ...cur, [activeLeft]: opt }
-    if (usedBy) newA[usedBy] = ''
+    // Kad je stavki više nego odgovora, isti odgovor vrijedi za više stavki.
+    if (usedBy && q.items.length <= q.rights.length) newA[usedBy] = ''
     setA(newA)
     setActiveLeft(null)
   }
@@ -278,7 +279,7 @@ export function MatQ({ q, a, setA, rev }) {
               'aria-label': opt + (owner && !rev ? ' — spareno s: ' + owner : '') + (rev && ok ? ' — točno' : rev && bad ? ' — netočno' : ''),
               onClick: () => isSelectable && handleRightClick(opt),
               onKeyDown: ev => { if ((ev.key === 'Enter' || ev.key === ' ') && isSelectable) { ev.preventDefault(); handleRightClick(opt) } },
-            }, opt, owner && !rev && e('span', { style: { fontSize: 11, fontWeight: 700, color: PAIR_COLORS[colorMap[owner]]?.text, marginLeft: 4 }, 'aria-hidden': 'true' }, q.items.indexOf(owner) + 1))
+            }, opt, owner && !rev && e('span', { style: { fontSize: 11, fontWeight: 700, color: PAIR_COLORS[colorMap[owner]]?.text, marginLeft: 4 }, 'aria-hidden': 'true' }, q.items.flatMap((item, i) => cur[item] === opt ? [i + 1] : []).join(', ')))
           })))),
     Object.entries(cur).some(([, v]) => v) && !rev && e('div', { style: { marginTop: 8, textAlign: 'right' } },
       e('button', { className: 'mat-clear-btn', onClick: () => { setA({}); setActiveLeft(null) } }, '✕ Poništi sve')),

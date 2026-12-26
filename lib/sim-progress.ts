@@ -29,10 +29,11 @@ export type SimResult = {
   attemptId?: string | null
 }
 
-export async function saveSimResult(r: SimResult, durationSec?: number, subject = 'mat') {
+/** Vraća true kad je zapis pokušaja sigurno u bazi. */
+export async function saveSimResult(r: SimResult, durationSec?: number, subject = 'mat'): Promise<boolean> {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return
+  if (!user) return false
   const { error } = await supabase.from('sim_progress').insert({
     user_id: user.id,
     subject,
@@ -60,8 +61,11 @@ export async function saveSimResult(r: SimResult, durationSec?: number, subject 
       // Jedinstveni indeks (user_id, attempt_id): redak je već upisala
       // ocjenjivačka ruta. To je ispravan ishod, ne kvar — pokušaj je spremljen.
       console.warn('[sim-progress] pokušaj je već spremljen (attempt_id) — preskačem')
+      return true
     } else {
       console.error('saveSimResult', error)
     }
+    return false
   }
+  return true
 }

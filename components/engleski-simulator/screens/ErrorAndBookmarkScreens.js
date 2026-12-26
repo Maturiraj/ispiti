@@ -40,7 +40,7 @@ export function ErrorsScreen({ userData, onStart, onBack, examsMap, topicLabels,
       const q = exam.qs.find(item => String(item.id) === String(err.qid))
       return q ? { ...q, _examKey: err.examKey } : null
     }).filter(Boolean)
-    if (!qs.length) return
+    // Prazan popis: greške su iz ispita koji još nisu predani; poruku daje roditelj.
     const shuffled = fisherYates(qs)
     onStart({ key: 'errors_session', year: 'Greške', season: 'session', label: 'Greške — ponavljanje', qs: shuffled, razina: deriveRazina(qs, examsMap) })
   }

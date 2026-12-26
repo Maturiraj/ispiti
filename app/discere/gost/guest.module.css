@@ -1,0 +1,16 @@
+.page { max-width: 760px; padding: 24px 18px 80px; margin: auto; overflow-wrap:anywhere; line-height:1.55 }
+.page :is(h1,h2,h3,p) { margin: 16px 0; white-space: pre-line }
+.page section { border-block: 1px solid var(--bdr); padding: 8px 0 24px; margin: 24px 0 }
+.page fieldset { border:0; min-width:0 }
+.row { display:block; border: 1px solid var(--bdr-hi); padding:14px; border-radius:12px; margin:10px 0; color:inherit; cursor:pointer }
+.row:has(:checked), .row:hover { border-color: var(--gold); background:var(--gold-d) }
+.row input { margin-right:12px }
+.page button { background:var(--gold); color:var(--bg); border:0; border-radius:10px; padding:12px 20px; font-weight:700; cursor:pointer }
+.page button:disabled { opacity:.5 }
+.page nav { display:flex; justify-content:space-between; margin-top:20px }
+.page :is(select,textarea) { display:block; width:100%; margin:8px 0 16px; padding:12px; font:inherit; border-radius:8px }
+.page :is(svg,img,audio) { max-width:100%; height:auto }
+.page a { color:var(--gold); text-underline-offset:4px }
+.page a.row { color:var(--text); background:var(--s1); text-decoration:none }
+.page a.row:hover { background:var(--s2); border-color:var(--gold) }
+.page :is(select,textarea) { color:var(--text); background:var(--s2); border:1px solid var(--bdr-hi) }
