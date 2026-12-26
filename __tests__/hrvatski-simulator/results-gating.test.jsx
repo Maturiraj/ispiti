@@ -178,6 +178,75 @@ describe('predaja poslužitelju', () => {
     expect(second).toMatchObject({ attemptId: first.attemptId, answers: first.answers });
   });
 
+  describe('vlasnik nacrta', () => {
+    const KEY = 'discere_exam_2019_ljeto_B';
+    const answers = { 1: 'A', 2: 'B' };
+    const saved = extra => localStorage.setItem(KEY, JSON.stringify({
+      deadline: Date.now() - 1000, answers, cur: 0, pending: { attemptId: 'stari-pokusaj', answers: JSON.stringify(answers) }, ...extra,
+    }));
+    const open = async () => {
+      render(<Sim userId="b" exam={mkExam('2019_ljeto_B', 2019)} examMode={true} practice={false} userAccess={FREE_ACCESS} onExit={() => {}} />);
+      await flush();
+    };
+
+    it('nepotvrđena predaja drugog učenika ne šalje se i ne prikazuje', async () => {
+      saved({ owner: 'a' });
+      await open();
+      expect(gradeCalls()).toHaveLength(0);
+      expect(screen.queryByText(/Jesu li ovi odgovori tvoji/)).toBeNull();
+      expect(draft()).toMatchObject({ owner: 'b', answers: {} });
+    });
+
+    it('vlastita se šalje sama', async () => {
+      saved({ owner: 'b' });
+      await open();
+      expect(gradeCalls()).toHaveLength(1);
+      expect(gradeCalls()[0]).toMatchObject({ attemptId: 'stari-pokusaj', answers });
+    });
+
+    it('stari zapis bez vlasnika čeka odluku učenika', async () => {
+      saved();
+      await open();
+      expect(gradeCalls()).toHaveLength(0);
+      fireEvent.click(screen.getByText('Moji su, predaj'));
+      await flush();
+      expect(gradeCalls()).toHaveLength(1);
+    });
+
+    it('stari zapis u tijeku nastavlja se nakon potvrde, ili se odbacuje', async () => {
+      window.confirm = vi.fn(() => true);
+      saved({ deadline: Date.now() + 600000, pending: null });
+      await open();
+      fireEvent.click(screen.getByText('Moji su, nastavi'));
+      await flush();
+      expect(draft()).toMatchObject({ owner: 'b', answers });
+      cleanup();
+      saved({ deadline: Date.now() + 600000, pending: null });
+      await open();
+      fireEvent.click(screen.getByText('Nisu moji, odbaci'));
+      await flush();
+      expect(draft()).toMatchObject({ owner: 'b', answers: {} });
+      expect(gradeCalls()).toHaveLength(0);
+    });
+  });
+
+  it.each([[404, true], [400, true], [401, false], [500, false]])('odgovor %s: predaja se može odbaciti: %s', async (status, canDiscard) => {
+    respond = () => reply(status, { error: 'Ne ide.' });
+    const onExit = vi.fn();
+    await takeExam({ onExit });
+    expect(draft().pending).toBeTruthy();
+    const button = screen.queryByText('Odbaci predaju');
+    expect(!!button).toBe(canDiscard);
+    if (!button) return;
+    window.confirm = vi.fn(() => false);
+    fireEvent.click(button);
+    expect(draft().pending).toBeTruthy();
+    window.confirm = vi.fn(() => true);
+    fireEvent.click(button);
+    expect(draft()).toBeNull();
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
   it('ponovljen ispit je vježba: bez XP-a i percentila', async () => {
     respond = body => gradeReply(body, { repeated: true, xpGain: 0 });
     const onDone = vi.fn();

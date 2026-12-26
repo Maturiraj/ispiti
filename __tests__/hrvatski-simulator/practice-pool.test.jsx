@@ -98,7 +98,30 @@ describe('greške i spremljena pitanja', () => {
     expect(onStartSession.mock.calls[0][0].qs.map(q => q.q)).toEqual(['Predano pitanje']);
   });
 
-  it('greške bez otvorenog rješenja daju praznu sesiju, koju simulator objašnjava', () => {
+  it('nedostupni zadaci navode ispite koje treba predati', () => {
+    const onStart = vi.fn();
+    const errorTracker = {
+      a: { count: 1, examKey: '2023_ljeto', qid: 7, q: 'Zadatak iz 2023.', topic: 'jezik' },
+      b: { count: 1, examKey: '2024_ljeto', qid: 1, q: 'Zadatak iz 2024.', topic: 'jezik' },
+    };
+    const view = render(<ErrorsScreen exams={exams} explain onBack={() => {}} onStart={onStart} userData={{ errorTracker }} />);
+    expect(screen.getByText('Dostupno 1 od 2. Ostali se otvaraju nakon predaje ispita iz kojih dolaze: 2023. ljeto.')).toBeTruthy();
+    fireEvent.click(screen.getByText(/Vježbaj danas na redu/));
+    expect(onStart.mock.calls[0][0].qs).toHaveLength(1);
+
+    view.rerender(<ErrorsScreen exams={{}} explain onBack={() => {}} onStart={onStart} userData={{ errorTracker }} />);
+    expect(screen.getByText(/^Dostupno 0 od 2\./)).toBeTruthy();
+    fireEvent.click(screen.getByText(/Vježbaj danas na redu/));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    localStorage.setItem('discere_hrv_bookmarks', JSON.stringify({ '2023_ljeto__7': { q: 'Nepredano', topic: 'jezik' } }));
+    render(<BookmarksScreen exams={{}} explain onBack={() => {}} onStartSession={onStart} />);
+    expect(screen.getByText(/^Dostupno 0 od 1\..*2023\. ljeto/)).toBeTruthy();
+    expect(screen.getByText(/Vježbaj bookmarce/).disabled).toBe(true);
+  });
+
+  it('bez plana prazna sesija vodi na zaključane vježbe', () => {
     const onStart = vi.fn();
     render(<ErrorsScreen exams={{}} onBack={() => {}} onStart={onStart}
       userData={{ errorTracker: { a: { count: 1, examKey: '2023_ljeto', qid: 7, q: 'Pitanje', topic: 'jezik' } } }} />);

@@ -13,6 +13,13 @@ import { generateStrategyTips } from '../utils/pedagogy';
 import { skriptaZaPitanje, skriptaUrl } from '../data/lektiraSkripta';
 import { EssayGrader, MatQ, SaAiHelper, AnswerHelper, ContextPanel } from './QuestionWidgets';
 import { isGameModeEnabled } from '@/lib/config/featureFlags';
+import { isOwnDraft, isUnownedDraft } from '@/lib/discere/draft-owner';
+import UnownedDraft from '@/components/discere/UnownedDraft';
+
+const examDraftKey=key=>"discere_exam_"+(key||"x");
+const isExpired=draft=>computeSecLeft(draft.deadline,Date.now())<=0;
+/** Trajno odbijena predaja: ponavljanje ne može uspjeti (401 i 429 mogu). */
+const isRejected=status=>status>=400&&status<500&&![401,422,429].includes(status);
 
 // Compute ambient exam overlay opacities based on time remaining
 function computeAmbientOpacities(secLeft, total) {
@@ -106,14 +113,24 @@ function LockedResultsBlock({label,note,rows=4,minHeight=150}){
 // Shared accessibility props for interactive divs
 const accBtn={role:"button",tabIndex:0,onKeyDown:ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();ev.currentTarget.click();}}};
 
-function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=false,isPaid=false,userAccess,onPracticeErrors,onStats,onFilter,highlightQid,onOpenSkripta}){
+/** Nacrt ispita bez vlasnika prvo traži odluku učenika (v. lib/discere/draft-owner.js). */
+function Sim(props){
+  const{exam,examMode,userId=null,onExit}=props;
+  return e(UnownedDraft,{
+    storageKey:examMode&&exam?.key?examDraftKey(exam.key):null,userId,onExit,isExpired,
+    find:draft=>isUnownedDraft(draft,userId)&&!!draft.deadline&&(!!draft.pending||!isExpired(draft)),
+    children:()=>e(SimScreen,{...props,userId}),
+  });
+}
+
+function SimScreen({userId,exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=false,isPaid=false,userAccess,onPracticeErrors,onStats,onFilter,highlightQid,onOpenSkripta}){
   if(!exam||!exam.qs) return e("div",{style:{padding:40,textAlign:"center",color:"var(--muted)"}},
     e("div",{style:{fontSize:14,marginBottom:12}},"Ispit nije pronađen."),
     e("button",{className:"btn btn-g",onClick:onExit},"← Natrag")
   );
   const QSX=exam.qs;
   const _lsKey="discere_prog_"+(exam?.key||"x");
-  const _exKey="discere_exam_"+(exam?.key||"x");
+  const _exKey=examDraftKey(exam?.key);
   // Virtualne sesije (dnevni izazov, adaptivni trening, filter, greške, oznake, vlastita
   // pitanja) dijele jedan ključ napretka po tipu, a neke od njih renumeriraju id-eve pitanja
   // (1..N), pa bi spremljeni odgovori sjeli na posve druga pitanja. Zato se takav zapis pri
@@ -122,7 +139,11 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   const[_saved]=useState(()=>{
     if(examMode) return null;
     if(_isVirtual){try{localStorage.removeItem(_lsKey);}catch(e){}return null;}
-    try{return JSON.parse(localStorage.getItem(_lsKey)||"null");}catch{return null;}
+    try{
+      const s=JSON.parse(localStorage.getItem(_lsKey)||"null");
+      // Vježba se ne predaje sama, pa stari zapis bez vlasnika smije ostati; tuđi ne.
+      return isOwnDraft(s,userId)||isUnownedDraft(s,userId)?s:null;
+    }catch{return null;}
   });
   // Ispitni mod ima vlastiti zapis jer uz odgovore nosi i rok (deadline) predaje. Zapisu
   // kojem je rok istekao (napušten ispit) ne smijemo se vratiti — nastavak bi značio secLeft=0
@@ -131,6 +152,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     if(!examMode) return null;
     try{
       const s=JSON.parse(localStorage.getItem(_exKey)||"null");
+      if(!isOwnDraft(s,userId)) return null;
       // Predaja koja nije potvrđena vrijedi i nakon isteka roka: šalje se ponovno.
       if(s&&s.deadline&&(s.pending||computeSecLeft(s.deadline,Date.now())>0)) return s;
       localStorage.removeItem(_exKey);
@@ -185,7 +207,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   // Autosave napretka (samo u vježbanju)
   useEffect(()=>{
     if(examMode||done) return;
-    const data={cur,curId:QSX[cur]?.id,answers,rev,flag,checks,pending:_pending.current};
+    const data={owner:userId,cur,curId:QSX[cur]?.id,answers,rev,flag,checks,pending:_pending.current};
     lsSave(_lsKey,JSON.stringify(data));
   },[cur,answers,rev,flag,checks,examMode,done]);
   const[modal,setModal]=useState(false);
@@ -273,7 +295,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   // Autosave ispitnog moda — rok + odgovori, da se F5 ne pretvori u novi ispit.
   useEffect(()=>{
     if(!examMode||done) return;
-    lsSave(_exKey,JSON.stringify({deadline,cur,curId:QSX[cur]?.id,answers,rev,flag,pending:_pending.current}));
+    lsSave(_exKey,JSON.stringify({owner:userId,deadline,cur,curId:QSX[cur]?.id,answers,rev,flag,pending:_pending.current}));
   },[examMode,done,deadline,cur,answers,rev,flag]);
   function fmtTimer(s){const m=Math.floor(s/60);const ss=s%60;return m+":"+(ss<10?"0":"")+ss;}
 
@@ -366,7 +388,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   function rememberPending(){
     const sent=JSON.stringify(answers);
     if(_pending.current?.answers!==sent) _pending.current={attemptId:newAttemptId(),answers:sent};
-    const draft={cur,curId:QSX[cur]?.id,answers,rev,flag,pending:_pending.current};
+    const draft={owner:userId,cur,curId:QSX[cur]?.id,answers,rev,flag,pending:_pending.current};
     lsSave(examMode?_exKey:_lsKey,JSON.stringify(examMode?{...draft,deadline}:{...draft,checks}));
     return _pending.current.attemptId;
   }
@@ -416,8 +438,14 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     }catch(err){
       _submitting.current=false;
       const wait=err?.status===429?err.retryAfterSec||0:0;
-      setSubmission({state:"error",incomplete:err?.status===422,message:err?.status===422?err.message:gradeErrorMessage(err),retryIn:wait>0&&wait<=GRADE_AUTO_RETRY_MAX_SEC?wait:0});
+      setSubmission({state:"error",rejected:isRejected(err?.status),incomplete:err?.status===422,message:err?.status===422?err.message:gradeErrorMessage(err),retryIn:wait>0&&wait<=GRADE_AUTO_RETRY_MAX_SEC?wait:0});
     }
+  }
+
+  function discardSubmission(){
+    if(!window.confirm("Odbaciti ovu predaju? Spremljeni odgovori bit će obrisani.")) return;
+    try{localStorage.removeItem(examMode?_exKey:_lsKey);}catch(e){}
+    onExit();
   }
 
   // Kratko ograničenje (429): odbroji pa ponovi istu predaju.
@@ -742,6 +770,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     submission.state==="error"&&e("div",{style:{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap"}},
       e("button",{className:"btn btn-g",onClick:onExit},"← Na početak"),
       practice&&e("button",{className:"btn btn-g",onClick:()=>setSubmission(null)},"Natrag na zadatke"),
+      submission.rejected&&e("button",{className:"btn btn-red",onClick:discardSubmission},"Odbaci predaju"),
       !submission.incomplete&&e("button",{className:"btn btn-gold",onClick:submitExam},submission.retryIn>0?"Ponovni pokušaj za "+submission.retryIn+" s":"Pokušaj ponovno")
     )
   );

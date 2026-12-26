@@ -93,6 +93,11 @@ Jedinstveni indeks dopušta jedan takav ispit po učeniku, predmetu i roku. Pono
 iste predaje (isti `attemptId` i isti odgovori) vraća izvorni rezultat. Svaka druga predaja istog
 ispita ocjenjuje se kao vježba (`repeated`), bez novog zapisa i bez XP-a.
 
+**Nacrt na uređaju** nosi `owner`, id prijavljenog učenika, jer je prva predaja jedina službena.
+Tuđi nacrt se ne vraća i ne predaje. Nacrt bez vlasnika (stariji zapis) ne predaje se sam: učenik
+prvo potvrđuje da su odgovori njegovi. Predaju koju je ruta trajno odbila (4xx osim 401 i 429)
+učenik može odbaciti; u ostalim slučajevima nacrt ostaje.
+
 **Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva
 samo ocjenu i bodove, bez rezultata po zadatku i službenih odgovora, i ne sprema se, pa u
 percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog

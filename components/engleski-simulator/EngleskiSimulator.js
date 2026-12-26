@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState, useMemo, useRef, lazy, Suspense } from 'react'
 import { useAuth } from '@/lib/hooks/useAuth'
+import { isOwnDraft, isUnownedDraft } from '@/lib/discere/draft-owner'
+import UnownedDraft from '@/components/discere/UnownedDraft'
 import { SimulatorPreviewGate, LockedAnalysisSection, LockedResultsBlock, buildUserAccess } from '@/components/discere/paywall'
 import { FREE_LIMIT, canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers'
 import { getExamsIndex, createExamsLoader, RAZINE } from '@/lib/engleski-simulator/examsLoader'
@@ -331,14 +333,19 @@ function examDraftKey(examKey, examMode) {
   return EXAM_DRAFT_PREFIX + examKey + (examMode ? '_exam' : '_practice')
 }
 
-function readExamDraft(draftKey) {
+const isFreshDraft = draft => Number.isFinite(draft?.at) && Date.now() - draft.at <= EXAM_DRAFT_TTL_MS
+
+function readExamDraft(draftKey, userId) {
   if (!draftKey) return null
   try {
     const raw = localStorage.getItem(draftKey)
     if (!raw) return null
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return null
-    if (!Number.isFinite(parsed.at) || Date.now() - parsed.at > EXAM_DRAFT_TTL_MS) return null
+    if (!isFreshDraft(parsed)) return null
+    // Tuđi nacrt se ne vraća. Stari zapis vježbe nema vlasnika, ali se ne predaje sam.
+    const practice = draftKey.endsWith('_practice')
+    if (!isOwnDraft(parsed, userId) && !(practice && isUnownedDraft(parsed, userId))) return null
     return {
       answers: parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {},
       qTimes: parsed.qTimes && typeof parsed.qTimes === 'object' ? parsed.qTimes : {},
@@ -361,11 +368,13 @@ function attemptFor(previous, answers) {
   return previous?.id && previous.answers === key ? previous : { id: newAttemptId(), answers: key }
 }
 
-function rememberAttempt(draftKey, attempt) {
+function rememberAttempt(draftKey, attempt, userId) {
   if (!draftKey) return
   try {
-    const saved = JSON.parse(localStorage.getItem(draftKey) || 'null') || { at: Date.now() }
-    localStorage.setItem(draftKey, JSON.stringify({ ...saved, attempt }))
+    const saved = JSON.parse(localStorage.getItem(draftKey) || 'null')
+    localStorage.setItem(draftKey, JSON.stringify({
+      ...(isOwnDraft(saved, userId) ? saved : { at: Date.now(), owner: userId }), attempt,
+    }))
   } catch {}
 }
 
@@ -418,7 +427,22 @@ function GradedNote({ scores }) {
   return <p>Ocjena se odnosi na {graded} od {all.length} zadataka. Ostale odgovore usporedi sa službenima.</p>
 }
 
-export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit, onDone, userAccess, isPro, examLookup, soundOn, onBookmarkChange, resume = null, resumeSeconds = null }) {
+/** Nacrt simulacije bez vlasnika prvo traži odluku učenika (v. lib/discere/draft-owner.js). */
+export function ExamPlayScreen(props) {
+  const { exam, examMode, resume, userId = null, onExit } = props
+  return (
+    <UnownedDraft
+      storageKey={examMode && !resume ? examDraftKey(exam?.key, true) : null}
+      userId={userId}
+      find={draft => isFreshDraft(draft) && isUnownedDraft(draft, userId)}
+      isExpired={draft => Number.isFinite(draft.deadline) && draft.deadline <= Date.now()
+        && (draft.blockIdx || 0) >= getExamBlocks(exam).length - 1}
+      onExit={onExit}
+    >{() => <ExamPlay {...props} userId={userId} />}</UnownedDraft>
+  )
+}
+
+function ExamPlay({ userId, exam, examMode, timedMode, examContext, onExit, onDone, userAccess, isPro, examLookup, soundOn, onBookmarkChange, resume = null, resumeSeconds = null }) {
   const qs = useMemo(() => exam?.qs || [], [exam])
   // NAČIN RADA JE DIO KLJUČA: bez njega vježbanje (u kojem „Provjeri“ pokazuje
   // točan odgovor) ostavi popunjene odgovore, a simulacija istog ispita ih pri
@@ -428,7 +452,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // tada, pa localStorage i Date.now() ne ulaze u svaki render. Kad se u ispit
   // ulazi kroz nastavak ('resume'), nacrt se ne čita: mjerodavan je snapshot
   // koji je korisnik vidio na kartici, a ne usput zatečen zapis.
-  const [draft] = useState(() => (resume ? null : readExamDraft(draftKey)))
+  const [draft] = useState(() => (resume ? null : readExamDraft(draftKey, userId)))
   const [cur, setCur] = useState(() => (Number.isFinite(resume?.cur) ? resume.cur : 0))
   const [answers, setAnswers] = useState(() => (resume?.answers ? { ...resume.answers } : draft?.answers || {}))
   const [rev, setRev] = useState({})
@@ -458,7 +482,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // događa u callbacku odbrojavanja — ne u tijelu efekta.
   const autoRetryRef = useRef(false)
   // Čita se i pri nastavku sa snapshotom, koji otisak ne nosi.
-  const [savedAttempt] = useState(() => readExamDraft(draftKey)?.attempt ?? null)
+  const [savedAttempt] = useState(() => readExamDraft(draftKey, userId)?.attempt ?? null)
   const attemptRef = useRef(savedAttempt)
   const finishRef = useRef(null)
 
@@ -556,7 +580,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     const save = () => {
       if (abandonedRef.current) return
       writeActiveSession(buildSnapshot({
-        examKey: exam.key, examMode, timedMode, answers,
+        examKey: exam.key, examMode, timedMode, answers, owner: userId,
         cur: curIdx, blockIdx: bIdx, startedAt: startedAtRef.current, endsAt,
       }))
     }
@@ -596,9 +620,9 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (!draftKey) return
     if (!Object.keys(answers).length && !Object.keys(qTimes).length && !deadline) return
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx, attempt: attemptRef.current }))
+      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), owner: userId, answers, qTimes, deadline, blockIdx: bIdx, attempt: attemptRef.current }))
     } catch {}
-  }, [draftKey, answers, qTimes, deadline, bIdx])
+  }, [draftKey, userId, answers, qTimes, deadline, bIdx])
 
   // Odbrojavanje do ponovne predaje. Hookovi moraju stajati PRIJE ranog izlaza
   // niže; `finish` je deklaracija funkcije u tijelu komponente, pa je hoistan i
@@ -757,7 +781,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (!gradedOnServer) { endSession(); onDone(buildResult(null)); return }
 
     attemptRef.current = attemptFor(attemptRef.current, answers)
-    rememberAttempt(draftKey, attemptRef.current)
+    rememberAttempt(draftKey, attemptRef.current, userId)
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -1000,6 +1024,13 @@ export default function EngleskiSimulator() {
 }
 
 function ExamSession({ user, isPro, isPaid }) {
+  const userId = user?.id ?? null
+  // Promjena računa montira novu sesiju; odgođena predaja stare tada više ne smije otići.
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
   const [loader] = useState(() => createExamsLoader())
   const { getLoadedSync, isExamLoaded, isRazinaLoaded, loadExamByKey, loadRazina } = loader
   const userAccess = useMemo(() => buildUserAccess({ user, isPro, isPaid }), [user, isPro, isPaid])
@@ -1273,7 +1304,7 @@ function ExamSession({ user, isPro, isPaid }) {
     let cancelled = false
     Promise.resolve().then(() => {
       if (cancelled) return
-      const snap = readActiveSession()
+      const snap = readActiveSession(Date.now(), userId)
       const rec = snap ? EXAMS_INDEX.find(r => r.key === snap.examKey) : null
       // Ispit kojeg nema u indeksu ne može se nastaviti — zapis je bezvrijedan.
       if (snap && !rec) clearActiveSession()
@@ -1296,7 +1327,7 @@ function ExamSession({ user, isPro, isPaid }) {
       })
     })
     return () => { cancelled = true }
-  }, [screen])
+  }, [screen, userId])
 
   // Poruka („vrijeme je isteklo dok te nije bilo”) sama nestane.
   useEffect(() => {
@@ -1306,7 +1337,7 @@ function ExamSession({ user, isPro, isPaid }) {
   }, [notice])
 
   function onDiscardSession() {
-    const snap = readActiveSession()
+    const snap = readActiveSession(Date.now(), userId)
     clearActiveSession()
     // „Odbaci” mora obrisati i nacrt tog ispita — inače bi snapshot nestao, a
     // nacrt pri sljedećem ulasku vratio odgovore koje je korisnik odbacio.
@@ -1330,9 +1361,9 @@ function ExamSession({ user, isPro, isPaid }) {
     if (autoSubmitRef.current) return
     autoSubmitRef.current = true
     const draftKey = examDraftKey(ex.key, true)
-    const attempt = attemptFor(readExamDraft(draftKey)?.attempt, snap.answers)
+    const attempt = attemptFor(readExamDraft(draftKey, userId)?.attempt, snap.answers)
     const id = attemptId || attempt.id
-    if (!attemptId) rememberAttempt(draftKey, attempt)
+    if (!attemptId) rememberAttempt(draftKey, attempt, userId)
     try {
       const server = await submitGrade({
         examKey: ex.key,
@@ -1350,7 +1381,7 @@ function ExamSession({ user, isPro, isPaid }) {
       if (wait > 0 && wait <= GRADE_AUTO_RETRY_MAX_SEC) {
         setNotice(gradeErrorMessage(err) + ` Ponovna predaja za ${wait} s…`)
         autoSubmitRef.current = false
-        setTimeout(() => { void submitExpiredSession(ex, snap, map, id) }, wait * 1000)
+        setTimeout(() => { if (aliveRef.current) void submitExpiredSession(ex, snap, map, id) }, wait * 1000)
         return
       }
       autoSubmitRef.current = false
@@ -1378,8 +1409,11 @@ function ExamSession({ user, isPro, isPaid }) {
   }
 
   function onResumeSession() {
-    const snap = readActiveSession()
+    const snap = readActiveSession(Date.now(), userId)
     if (!snap) { setResumeCard(null); return }
+    // Stari zapis nema oznaku računa, a prva predaja je službena.
+    if (isUnownedDraft(snap, userId)
+      && !window.confirm('Spremljeni odgovori nemaju oznaku računa. Nastavi samo ako su tvoji.')) return
     const isSim = snap.mode === 'simulacija'
     // Ispit se dovlači istim putem kao iz izbornika: samo taj ispit i u načinu
     // rada koji određuje smije li payload nositi ključeve (ADR-001).
@@ -1621,6 +1655,7 @@ function ExamSession({ user, isPro, isPaid }) {
         case 'exam':
           return (
             <ExamPlayScreen
+              userId={userId}
               exam={selectedExam}
               examMode={examMode}
               timedMode={timedMode}
@@ -1791,6 +1826,7 @@ function ExamSession({ user, isPro, isPaid }) {
           if (!vExam) return <div className="eng-sim"><div className="sim-card"><button className="btn btn-ghost" onClick={goBack}>← Natrag</button><p>Greška: nema ispita.</p></div></div>
           return (
             <ExamPlayScreen
+              userId={userId}
               exam={vExam}
               examMode={false}
               timedMode={false}

@@ -297,9 +297,23 @@ function TopicFilterScreen({exams,onStart,onBack,userData}){
   );
 }
 
-function ErrorsScreen({exams,userData,onStart,onBack}){
+/** Koliko je spremljenih zadataka dostupno i koje ispite prvo treba predati. */
+function AvailabilityNote({available,missingKeys,total}){
+  if(available===total) return null;
+  const names=[...new Set(missingKeys)].filter(key=>EXAMS[key]).map(key=>{
+    const ex=EXAMS[key];
+    return ex.year+". "+ex.season+(ex.razina?" ("+ex.razina+")":"");
+  });
+  return e("p",{role:"status",style:{fontSize:13,lineHeight:1.6,color:"var(--muted)",background:"var(--s2)",border:"1px solid var(--bdr)",borderRadius:"var(--r)",padding:"10px 14px",marginBottom:16}},
+    "Dostupno "+available+" od "+total+". Ostali se otvaraju nakon predaje ispita iz kojih dolaze"+
+    (names.length?": "+names.slice(0,5).join(", ")+(names.length>5?" i još "+(names.length-5):""):"")+".");
+}
+
+// explain: plan ima vježbe, pa se nedostupni zadaci objašnjavaju; bez plana sesiju zaključava simulator.
+function ErrorsScreen({exams,explain=false,userData,onStart,onBack}){
   const[filterTema,setFilterTema]=React.useState("sve");
   const[sortBy,setSortBy]=React.useState("count"); // count | date | review
+  const[asked,setAsked]=React.useState(null); // odabrani zadaci koji još nisu dostupni
 
   // Defensive guard — userData can briefly be null/undefined during hydration
   if(!userData||typeof userData!=="object") return e("div",{style:{padding:40,textAlign:"center",color:"var(--muted)"}},"Učitavam...");
@@ -345,6 +359,7 @@ function ErrorsScreen({exams,userData,onStart,onBack}){
 
   function startSession(subset){
     const qs=buildQs(subset||filtered);
+    if(!qs.length&&explain){setAsked(subset||filtered);window.scrollTo(0,0);return;}
     const shuffled=[...qs].sort(()=>Math.random()-.5);
     onStart({key:"errors_session",year:"Greške",season:"session",label:"Ponavljanje grešaka",qs:shuffled});
   }
@@ -374,6 +389,11 @@ function ErrorsScreen({exams,userData,onStart,onBack}){
     ),
     e("div",{className:"screen-enter",style:{maxWidth:720,margin:"0 auto",padding:"24px 20px 80px"}},
 
+      explain&&(()=>{
+        const items=asked||filtered;
+        const missing=items.filter(err=>!buildQs([err]).length);
+        return e(AvailabilityNote,{available:items.length-missing.length,total:items.length,missingKeys:missing.map(err=>err.examKey)});
+      })(),
       /* Naslov + stats */
       e("div",{style:{marginBottom:20}},
         e("div",{style:{fontFamily:"var(--fh)",fontSize:26,letterSpacing:"-.02em",marginBottom:4}},"Ponavljanje grešaka"),
@@ -555,7 +575,7 @@ function ErrorsScreen({exams,userData,onStart,onBack}){
 
 
 
-function BookmarksScreen({exams,onBack,onStartSession}){
+function BookmarksScreen({exams,explain=false,onBack,onStartSession}){
   const[bookmarks,setBookmarks]=useState(()=>{try{return JSON.parse(localStorage.getItem("discere_hrv_bookmarks")||"{}")||{};}catch(e){return {};}});
 
   const bkList=Object.entries(bookmarks).map(([key,saved])=>{
@@ -585,8 +605,9 @@ function BookmarksScreen({exams,onBack,onStartSession}){
         : e("div",null,
             e("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20,flexWrap:"wrap",gap:10}},
               e("div",{style:{fontFamily:"var(--fh)",fontSize:20}},bkList.length+" spremljenih pitanja"),
-              e("button",{className:"btn btn-gold",onClick:startSession},"▶ Vježbaj bookmarce")
+              e("button",{className:"btn btn-gold",disabled:explain&&!bkList.some(b=>b.q),onClick:startSession},"▶ Vježbaj bookmarce")
             ),
+            explain&&e(AvailabilityNote,{available:bkList.filter(b=>b.q).length,total:bkList.length,missingKeys:bkList.filter(b=>!b.q).map(b=>b.examKey)}),
             bkList.map(b=>
               e("div",{key:b.key,style:{background:"var(--s1)",border:"1px solid var(--bdr)",borderRadius:"var(--r)",padding:"14px",marginBottom:8,display:"flex",gap:12,alignItems:"flex-start"}},
                 e("div",{style:{flex:1}},

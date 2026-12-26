@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { buildUserAccess } from '@/components/discere/paywall';
+import { canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers';
 import confetti from 'canvas-confetti';
 import { EXAMS } from './hrvatskiSimulatorData';
 import './hrvatski-simulator-scoped.css';
@@ -66,6 +67,7 @@ import { OnboardingScreen } from './components/OnboardingAndLists';
 import { ProPaywallModal, GlossaryModal, PojmovnikModal, ImporterModal, DisclaimerModal } from './components/modals/Modals';
 import { YearGroup, Home, UputeModal } from './components/HomeScreen';
 import SkriptaModal from './components/SkriptaModal';
+import { resetExamsLoader } from './utils/examsLoader';
 import { ExamGate, PracticeLocked, PracticePool, StartPractice } from './components/ExamGate';
 import { skriptaUrl } from './data/lektiraSkripta';
 import { trackEvent } from '@/lib/analytics/tracker';
@@ -91,6 +93,8 @@ const WrappedCard       = React.lazy(() => import('./components/WrappedCard'));
 const StudyPlanModal    = React.lazy(() => import('./components/StudyPlanModal'));
 
 function App(){
+  // Dohvaćeni ispiti vrijede samo za ovaj račun (App se ponovno montira kad se račun promijeni).
+  useState(resetExamsLoader);
   const[screen,setScreen]=useState("home");
   const[showGlossary,setShowGlossary]=useState(false);
   const[glossaryTerm,setGlossaryTerm]=useState("");
@@ -419,7 +423,7 @@ function App(){
   const _sessionRef=useRef(null);
   _sessionRef.current={virtualExam,activeExam};
 
-  const simProps={onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta};
+  const simProps={userId:authUser?.id??null,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta};
   function leaveExam(){
     const fromLektire=!!pendingHighlight;
     setPendingHighlight(null);
@@ -570,8 +574,8 @@ function App(){
     screen==="home"&&e(Home,{key:screen,onExam:goModeSelect,onPractice:goPractice,onFilter:goFilter,onErrors:goErrors,onBookmarks:goBookmarks,onStats:goStats,onBrowse:goBrowse,onEsej:goEsejList,onSazetak:goSazetakList,onShowDisclaimer:()=>setShowDisclaimer(true),onPracticeList:goPracticeList,onLektire:goLektire,onPojmovnik:()=>setShowPojmovnik(true),onImporter:()=>setShowImporter(true),onDDay:()=>setShowDDay(true),onDaily:goDaily,onAdaptive:goAdaptive,onGameMode:isGameModeEnabled()?()=>window.location.assign('/game'):undefined,onWrapped:()=>setShowWrapped(true),onAIPlan:()=>setShowPlan(true),customQs,onClearCustom:clearCustomQs,userData,toggles}),
     screen==="modeselect"&&e(ModeSelect,{key:screen,examKey:pendingExamKey,onExamMode:goExamMode,onPractice:goPractice,onBack:goHome,onEsej:goEsej,onSazetak:goSazetak}),
     screen==="filter"&&withPool(exams=>e(TopicFilterScreen,{exams,onStart:goFilterSession,onBack:goHome,userData})),
-    screen==="errors"&&withPool(exams=>e(ErrorsScreen,{exams,userData,onStart:goErrorSession,onBack:goHome}),true),
-    screen==="bookmarks"&&withPool(exams=>e(BookmarksScreen,{exams,onBack:goHome,onStartSession:goBookmarkSession}),true),
+    screen==="errors"&&withPool(exams=>e(ErrorsScreen,{exams,explain:canSeeDiscereAnalysis(userAccess),userData,onStart:goErrorSession,onBack:goHome}),true),
+    screen==="bookmarks"&&withPool(exams=>e(BookmarksScreen,{exams,explain:canSeeDiscereAnalysis(userAccess),onBack:goHome,onStartSession:goBookmarkSession}),true),
     screen==="stats"&&e(StatsScreen,{key:screen,userData,onBack:goHome,isPro,onPaywall:(f)=>setPaywallFeature(f),onPdfReport:()=>{setScreen("pdfreport");window.scrollTo(0,0);}}),
     screen==="pdfreport"&&e(PdfReport,{key:screen,userData,onBack:goStats}),
     screen==="lektire"&&e(LektireScreen,{key:screen,onBack:goHome,userData,updateUserData,
@@ -623,5 +627,6 @@ class SimErrorBoundary extends React.Component {
 }
 
 export default function HrvatskiSimulator() {
-  return e(SimErrorBoundary, null, e(App, null));
+  const { user } = useAuth();
+  return e(SimErrorBoundary, null, e(App, { key: user?.id ?? 'gost' }));
 }

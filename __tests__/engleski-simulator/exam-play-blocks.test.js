@@ -241,6 +241,42 @@ describe('ExamPlayScreen — nacrt pokušaja u localStorageu', () => {
     expect(navTitle()).toContain('Pisanje (2/3)')
   })
 
+  describe('vlasnik nacrta', () => {
+    const saved = extra => localStorage.setItem(EXAM_DRAFT, JSON.stringify({
+      at: Date.now(), answers: { W1: 'nacrt' }, qTimes: {}, deadline: Date.now() - 1000, blockIdx: 2,
+      attempt: { id: 'stari-pokusaj', answers: JSON.stringify({ W1: 'nacrt' }) }, ...extra,
+    }))
+    const open = async () => {
+      const { calls } = installSimApiMock({ exams: { [EXAM_KEY]: makeVisaExam() }, tier: 'pro' })
+      vi.useFakeTimers()
+      renderPlay({ userId: 'b' })
+      await act(() => vi.advanceTimersByTimeAsync(1500))
+      return calls.grade
+    }
+
+    it('istekli nacrt drugog učenika ne predaje se', async () => {
+      saved({ owner: 'a' })
+      expect(await open()).toHaveLength(0)
+      expect(JSON.parse(localStorage.getItem(EXAM_DRAFT))).toMatchObject({ owner: 'b', answers: {} })
+    })
+
+    it('vlastiti se predaje sam', async () => {
+      saved({ owner: 'b' })
+      const grade = await open()
+      expect(grade).toHaveLength(1)
+      expect(grade[0]).toMatchObject({ attemptId: 'stari-pokusaj', answers: { W1: 'nacrt' } })
+    })
+
+    it('zapis bez vlasnika čeka odluku učenika', async () => {
+      saved()
+      const grade = await open()
+      expect(grade).toHaveLength(0)
+      fireEvent.click(screen.getByRole('button', { name: 'Moji su, predaj' }))
+      await act(() => vi.advanceTimersByTimeAsync(1500))
+      expect(grade).toHaveLength(1)
+    })
+  })
+
   it('nacrt vježbanja ne ulazi u simulaciju istog ispita', async () => {
     const { calls } = installSimApiMock({ exams: { [EXAM_KEY]: makeVisaExam() }, tier: 'pro' })
     localStorage.setItem(PRACTICE_DRAFT, JSON.stringify({

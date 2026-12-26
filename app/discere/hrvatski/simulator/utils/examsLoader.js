@@ -66,7 +66,7 @@ export async function loadEssayKey(essayKey) {
   return (await getJson(`/api/sim/hrv/essay/${encodeURIComponent(essayKey)}`, 'Model-ključ se ne može učitati.')).ocjenaKljuc;
 }
 
-/** Samo za testove. */
+/** Odbaci dohvaćene ispite, npr. pri promjeni računa: vježba nosi rješenja tog učenika. */
 export function resetExamsLoader() {
   cache.clear();
 }

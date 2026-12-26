@@ -1011,6 +1011,12 @@ function socDraftKey(examKey,examMode,practice,timedPractice){
   return SOC_DRAFT_PREFIX+examKey+mode;
 }
 
+/** Prijavljeni učenik iz konfiguracije roditelja, ili null dok nije poznat. */
+function socAccount(){const b=window.__SOC_BRIDGE__;return (b&&b.account)||null;}
+
+/* VLASNIK JE DIO NACRTA: prva predaja ispita je jedina službena, pa se nacrt
+   drugog učenika na istom uređaju ne vraća. Stari zapis nema vlasnika; nacrt koji
+   se predaje sam (s rokom) tada prvo traži odluku učenika (v. SimEntry). */
 function socReadDraft(key){
   if(!key)return null;
   try{
@@ -1019,7 +1025,9 @@ function socReadDraft(key){
     const d=JSON.parse(raw);
     if(!d||typeof d!=="object")return null;
     if(!Number.isFinite(d.at)||Date.now()-d.at>SOC_DRAFT_TTL_MS)return null;
+    if(d.owner&&d.owner!==socAccount())return null;
     return {
+      owner:d.owner||null,
       answers:(d.answers&&typeof d.answers==="object")?d.answers:{},
       qTimes:(d.qTimes&&typeof d.qTimes==="object")?d.qTimes:{},
       deadline:Number.isFinite(d.deadline)?d.deadline:null,
@@ -1031,7 +1039,7 @@ function socReadDraft(key){
 
 function socWriteDraft(key,data){
   if(!key)return;
-  try{localStorage.setItem(key,JSON.stringify(Object.assign({at:Date.now()},data)));}catch(e){}
+  try{localStorage.setItem(key,JSON.stringify(Object.assign({at:Date.now(),owner:socAccount()},data)));}catch(e){}
 }
 
 function socClearDraft(key){
@@ -4715,7 +4723,7 @@ function BreakdownCard({label,correct,total,color}){
 }
 
 function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,onPracticeErrors,
-                  score=null,submitting=false,submitError=null,retryIn=0,onRetrySubmit}){
+                  score=null,submitting=false,submitError=null,retryIn=0,onRetrySubmit,onDiscardSubmit}){
   const QSR=score?.details ? exam.qs.map(q=>({...q,...score.details[q.id]})) : exam.qs;
   const autoQ=QSR.filter(q=>q.type!=="sa"&&q.type!=="es");
   const manQ=QSR.filter(q=>q.type==="sa"||q.type==="es");
@@ -4795,6 +4803,7 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
           e("div",{style:{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap",marginTop:4}},
             onRetrySubmit&&e("button",{className:"btn btn-gold",disabled:submitting||retryIn>0,onClick:onRetrySubmit},
               submitting?"Predajem…":"Pokušaj ponovno"),
+            onDiscardSubmit&&e("button",{className:"btn btn-g",onClick:onDiscardSubmit},"Odbaci predaju"),
             e("button",{className:"btn btn-g",onClick:onBack},"← Na početak")
           )
         )
@@ -5013,6 +5022,35 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
 }
 
 
+/* Ulaz u ispit s nacrtom. Konfiguracija s računom može stići i nakon montiranja, a
+   nacrt se čita jednom, pri montiranju Sima; zato se do tada čeka. */
+function SimEntry(props){
+  const {exam,practice,examMode,timedPractice,onExit}=props;
+  const bridge=useSocBridge();
+  const draftKey=socDraftKey(exam.key,examMode,practice,timedPractice);
+  const known=!draftKey||Object.hasOwn(bridge,"account");
+  const[decided,setDecided]=useState(false);
+  if(!known)return e("p",{role:"status",style:{padding:40,textAlign:"center",color:"var(--muted)"}},"Učitavamo tvoj račun…");
+  const draft=(!decided&&(examMode||timedPractice)&&socAccount())?socReadDraft(draftKey):null;
+  const count=draft&&!draft.owner?Object.keys(draft.answers).length:0;
+  if(!count)return e(Sim,props);
+  const expired=!!draft.deadline&&draft.deadline<=Date.now();
+  return e("div",{role:"status",style:{maxWidth:540,margin:"64px auto",padding:"0 20px",textAlign:"center"}},
+    e("h2",{style:{fontSize:20,marginBottom:8}},"Jesu li ovi odgovori tvoji?"),
+    e("p",{style:{color:"var(--muted)",fontSize:14,lineHeight:1.6,marginBottom:20}},
+      "Na ovom uređaju su spremljeni odgovori ovog ispita ("+count+"), ali bez oznake računa. "+
+      (expired?"Vrijeme je isteklo, pa se mogu samo predati. ":"")+"Prva predaja ispita je službena i vrijedi za tvoj račun."),
+    e("div",{style:{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap"}},
+      e("button",{className:"btn btn-g",onClick:onExit},"← Natrag"),
+      e("button",{className:"btn btn-g",onClick:()=>{
+        if(!window.confirm("Odbaciti spremljene odgovore? Ne mogu se vratiti."))return;
+        socClearDraft(draftKey);setDecided(true);
+      }},"Nisu moji, odbaci"),
+      e("button",{className:"btn btn-gold",onClick:()=>{
+        socWriteDraft(draftKey,Object.assign({},draft,{owner:socAccount()}));setDecided(true);
+      }},expired?"Moji su, predaj":"Moji su, nastavi")));
+}
+
 function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,onPracticeErrors}){
   const QSX=exam.qs;
   const [preview,setPreview]=useState({});
@@ -5029,7 +5067,11 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
   // Nacrt se čita JEDNOM, pri montiranju — inicijalizator stanja se izvrši samo
   // tada, pa localStorage i Date.now() ne ulaze u svaki render.
   const draftKey=socDraftKey(exam.key,examMode,practice,timedPractice);
-  const[draft]=useState(()=>socReadDraft(draftKey));
+  const[draft]=useState(()=>{
+    const saved=socReadDraft(draftKey);
+    // Zapis s rokom predaje se sam, pa mora imati vlasnika.
+    return saved&&(examMode||timedPractice)&&saved.owner!==socAccount()?null:saved;
+  });
   const[cur,setCur]=useState(()=>(draft&&draft.cur<QSX.length)?draft.cur:0);
   const[answers,setAnswers]=useState(()=>(draft&&draft.answers)||{});
   const[rev,setRev]=useState({});
@@ -5383,6 +5425,11 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
   if(done)return e(Results,{exam,answers,onBack:onExit,userData:userData||{},
     qTimes:finalQTimesRef.current||qTimes,conf,examMode,onPracticeErrors,
     score:serverScore,submitting,submitError,retryIn,
+    // Trajno odbijena predaja (4xx osim prijave i ograničenja) ne može uspjeti ponavljanjem.
+    onDiscardSubmit:submitError&&submitError.status>=400&&submitError.status<500&&![401,429].includes(submitError.status)?()=>{
+      if(!window.confirm("Odbaciti ovu predaju? Spremljeni odgovori bit će obrisani."))return;
+      socClearDraft(draftKey);onExit();
+    }:undefined,
     onRetrySubmit:()=>{setSubmitError(null);submit();}});
   const tc=timer&&(timer.s<600?"danger":timer.s<1800?"warn":"");
   const bkKey=exam.key+"_"+q.id;
@@ -7930,10 +7977,10 @@ function App(){
     screen==="bookmark_session"&&activeExam&&e(Sim,{exam:activeExam,practice:true,examMode:false,timedPractice:false,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors}),
     screen==="stats"&&e(StatsScreen,{userData,onBack:goHome,onFilter:goFilter,onPDFReport:goPDFReport}),
     screen==="modeselect"&&e(ModeSelect,{examKey:pendingExamKey,onExamMode:goExamMode,onPractice:goPractice,onPracticeTimer:goPracticeTimer,onVirtual:goVirtualExam,onBack:goHome}),
-    screen==="exam"&&exam&&e(Sim,{exam,practice:false,examMode:false,timedPractice:false,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors}),
-    screen==="exammode"&&exam&&e(Sim,{exam,practice:false,examMode:true,timedPractice:false,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors}),
-    screen==="practice"&&exam&&e(Sim,{exam,practice:true,examMode:false,timedPractice:false,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors}),
-    screen==="practice_timed"&&exam&&e(Sim,{exam,practice:true,examMode:false,timedPractice:true,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors})
+    screen==="exam"&&exam&&e(SimEntry,{exam,practice:false,examMode:false,timedPractice:false,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors}),
+    screen==="exammode"&&exam&&e(SimEntry,{exam,practice:false,examMode:true,timedPractice:false,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors}),
+    screen==="practice"&&exam&&e(SimEntry,{exam,practice:true,examMode:false,timedPractice:false,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors}),
+    screen==="practice_timed"&&exam&&e(SimEntry,{exam,practice:true,examMode:false,timedPractice:true,onExit:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors})
   )
 }
 (function(){

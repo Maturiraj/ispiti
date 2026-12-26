@@ -110,7 +110,7 @@ function SamoprocjenaPanel({ smjernice, loadKey, finished = false, canSeeKey = f
             note: "Smjernice i samoprovjera ostaju besplatne. Model-odgovor — što se očekivalo — dolazi sa Standard planom.",
             upgradeHref: "/pro?from=hrv-esej&plan=standard"
           })
-          : kljuc
+          : kljuc && finished
           ? e("div", { style: { background: "rgba(75,123,255,.05)", border: "1px solid rgba(75,123,255,.2)", borderRadius: "var(--r)", padding: "14px 16px" } },
             e("div", { style: { fontSize: 11, fontWeight: 700, color: "var(--blue)", marginBottom: 8, letterSpacing: ".05em", textTransform: "uppercase" } }, "📖 Što se očekivalo (model-ključ)"),
             e("div", { style: { fontSize: 13, color: "var(--text)", lineHeight: 1.75, whiteSpace: "pre-line" } }, kljuc))
@@ -186,6 +186,27 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
   const [aiResult, setAiResult] = useState(null);
   const [aiError, setAiError] = useState("");
   const [aiUsage, setAiUsage] = useState(() => getEsejAiUsage());
+  const [kljuc, setKljuc] = useState(null);
+  const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState("");
+
+  async function getKljuc() {
+    if (kljuc) return kljuc;
+    const loaded = await loadEssayKey(esejKey);
+    setKljuc(loaded);
+    return loaded;
+  }
+  // Esej je završen tek kad ključ stigne: neuspio dohvat ne smije zaključati tekst.
+  async function zavrsiEsej() {
+    setFinishError("");
+    if (canSeeKljuc) {
+      setFinishing(true);
+      try { await getKljuc(); }
+      catch (err) { setFinishError(err.message); return; }
+      finally { setFinishing(false); }
+    }
+    setDone(true);
+  }
 
   const aiPreostalo = ESEJ_AI_DNEVNI_LIMIT - (aiUsage.count || 0);
   const aiLimitDostignut = aiPreostalo <= 0;
@@ -231,13 +252,13 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
     // Obrana u dubinu: ključ za ocjenjivanje ulazi u prompt, pa se AI poziv ne smije
     // sastaviti bez prava na razradu (gumb je već PRO-gated, ovo je druga brava).
     if (!canSeeKljuc) { onPaywall && onPaywall("esej"); return; }
-    // Ocjenjivanje završava pisanje: ključ se s poslužitelja traži tek za gotov esej.
-    setDone(true);
+    // Ocjenjivanje završava pisanje, ali tek kad ključ stigne; esej se zatim može preraditi.
     setAiState("loading");
     setAiError("");
     let ocjenaKljuc;
-    try { ocjenaKljuc = await loadEssayKey(esejKey); }
+    try { ocjenaKljuc = await getKljuc(); }
     catch (err) { setAiError(err.message); setAiState("error"); return; }
+    setDone(true);
     // Polazne tekstove kratimo (ključ + smjernice + učenikov esej nose ocjenu) da
     // prompt stane u dopuštenu duljinu poruke proxyja.
     const tekstoviStr = esej.tekstovi.map(t => "=== " + t.naslov + " ===\n" + (t.tekst || "").substring(0, 1200)).join("\n\n");
@@ -419,8 +440,10 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
           saved && e("span", { style: { fontSize: 11, color: "var(--green)", fontWeight: 600 } }, "✓ Automatski spremljeno"),
           e("span", { style: { fontSize: 11, color: "var(--muted)" } }, "Automatski se sprema")
         ),
-        !done && e("button", { className: "btn btn-gold", style: { marginTop: 12 }, disabled: wc < 50, onClick: () => setDone(true) },
-          wc < 50 ? "Završi esej (najmanje 50 riječi)" : "Završi esej ✓")
+        !done && e("button", { className: "btn btn-gold", style: { marginTop: 12 }, disabled: wc < 50 || finishing, onClick: zavrsiEsej },
+          finishing ? "Završavam…" : wc < 50 ? "Završi esej (najmanje 50 riječi)" : "Završi esej ✓"),
+        finishError && !done && e("p", { role: "alert", style: { fontSize: 13, color: "var(--red)", marginTop: 8 } }, finishError + " Tekst je spremljen i možeš ga nastaviti pisati."),
+        done && secLeft > 0 && aiState !== "loading" && e("button", { className: "btn btn-g", style: { marginTop: 12 }, onClick: () => { setDone(false); setAiState("idle"); setAiResult(null); } }, "✏️ Preradi esej")
       ),
       /* AI Ocjena (PRO) */
       e("div", { className: "esej-ocjena-wrap" },
@@ -517,7 +540,7 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
         )
       ),
       /* Besplatna povratna informacija — svima, bez API troška */
-      e(SamoprocjenaPanel, { smjernice: esej.smjernice, loadKey: () => loadEssayKey(esejKey), finished: done, canSeeKey: canSeeKljuc })
+      e(SamoprocjenaPanel, { smjernice: esej.smjernice, loadKey: getKljuc, finished: done, canSeeKey: canSeeKljuc })
     )
   );
 }

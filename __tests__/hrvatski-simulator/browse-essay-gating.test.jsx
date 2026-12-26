@@ -139,8 +139,9 @@ function otvoriEsej(userAccess) {
   fireEvent.click(screen.getByText(/Počni pisati esej/));
   return res;
 }
+const polje = () => screen.getByPlaceholderText(/Ovdje piši školski esej/);
 function zavrsiEsej() {
-  fireEvent.change(screen.getByPlaceholderText(/Ovdje piši školski esej/), { target: { value: 'riječ '.repeat(60) } });
+  fireEvent.change(polje(), { target: { value: 'riječ '.repeat(60) } });
   fireEvent.click(screen.getByText('Završi esej ✓'));
 }
 
@@ -159,16 +160,55 @@ describe('EssayScreens — model-ključ eseja je Standard sadržaj', () => {
     expect(container.querySelector('a[href^="/pro?from=hrv-esej"]')).toBeTruthy();
   });
 
-  it('standard: ključ se dohvaća klikom, i to tek nakon završenog eseja', async () => {
+  it('standard: ključ se dohvaća kad se esej završi, a otkriva klikom', async () => {
     const { container } = otvoriEsej(STANDARD_ACCESS);
 
     expect(container.querySelector('a[href^="/pro?from=hrv-esej"]')).toBeNull();
     expect(screen.queryByText(/Pokaži što se očekivalo/)).toBeNull();
     expect(screen.getByText(/otvara kad završiš esej/)).toBeTruthy();
-    zavrsiEsej();
     expect(requests()).toEqual([]);
-    fireEvent.click(screen.getByText(/Pokaži što se očekivalo/));
+    zavrsiEsej();
+    fireEvent.click(await screen.findByText(/Pokaži što se očekivalo/));
     expect(await screen.findByText(MODEL_KLJUC)).toBeTruthy();
     expect(requests()).toEqual(['/api/sim/hrv/essay/2019_ljeto_esej_A']);
+  });
+
+  it('neuspio dohvat ključa ne zaključava tekst', async () => {
+    otvoriEsej(STANDARD_ACCESS);
+    const ok = global.fetch;
+    global.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: 'Kvar.' }) }));
+    zavrsiEsej();
+    expect((await screen.findByRole('alert')).textContent).toContain('Kvar.');
+    expect(polje().disabled).toBe(false);
+    global.fetch = ok;
+    zavrsiEsej();
+    await screen.findByText(/Pokaži što se očekivalo/);
+    expect(polje().disabled).toBe(true);
+  });
+
+  it('Pro nakon ocjene može preraditi esej i ponovno ga ocijeniti', async () => {
+    const prompts = [];
+    const base = global.fetch;
+    global.fetch = vi.fn(async (url, init) => {
+      if (url !== '/api/ai-simulator') return base(url);
+      prompts.push(JSON.parse(init.body).messages[0].content);
+      return json({ content: [{ text: JSON.stringify({ ukupno: 15, ocjena: 4, komentar: 'Ocjena ' + prompts.length }) }] });
+    });
+    render(<EssayMode esejKey="2019_ljeto_esej_A" onBack={() => {}} userData={{}} isPro={true} onPaywall={() => {}}
+      userAccess={{ subscriptionTier: 'pro', isLoggedIn: true }} />);
+    fireEvent.click(screen.getByText(/Počni pisati esej/));
+    fireEvent.change(polje(), { target: { value: 'prva '.repeat(60) } });
+    fireEvent.click(screen.getByText(/Završi i ocijeni esej/));
+    await screen.findByText('Ocjena 1');
+    expect(prompts[0]).toContain(MODEL_KLJUC);
+    expect(polje().disabled).toBe(true);
+
+    fireEvent.click(screen.getByText(/Preradi esej/));
+    expect(polje().disabled).toBe(false);
+    fireEvent.change(polje(), { target: { value: 'druga '.repeat(60) } });
+    fireEvent.click(screen.getByText(/Završi i ocijeni esej/));
+    await screen.findByText('Ocjena 2');
+    expect(prompts[1]).toContain('druga druga');
+    expect(screen.getByText('1 / 3 preostalo danas')).toBeTruthy();
   });
 });
