@@ -92,6 +92,20 @@ function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,o
     const rest=buildPool().filter(p=>isExamLoaded(p._examKey)&&!have[p._examKey+"__"+p.id]);
     return kept.concat(_materialize(pickBalanced(rest,targetLabels,trainCount-kept.length)));
   }
+  // Ispit cija su pitanja izabrana mozda se ne ucita, a dopuna iz ucitanih moze biti premala
+  // (npr. izbor je obuhvatio samo dva ispita). Tada se dohvacaju jos neisprobani ispiti, sve
+  // dok sesija nije puna ili ih vise nema. `tried` jamci da se nijedan ne trazi dvaput.
+  function _prepareAndLaunch(picks,tried){
+    const qs=_resolve(picks);
+    const missing=trainCount-qs.length;
+    const wanted=picks.filter(p=>!isExamLoaded(p._examKey)&&!tried[p._examKey]);
+    const extra=missing>0&&!wanted.length
+      ? pickBalanced(buildPool().filter(p=>!isExamLoaded(p._examKey)&&!tried[p._examKey]),targetLabels,missing) : [];
+    const need=[...new Set(wanted.concat(extra).map(p=>p._examKey))];
+    if(!need.length||!onPrepareExams){ _launchTraining(qs); return; }
+    const next=Object.assign({},tried); need.forEach(k=>{ next[k]=1; });
+    onPrepareExams(need,function(){ _prepareAndLaunch(picks.concat(extra),next); });
+  }
   function startTraining(){
     // Bez sazetka bazen zna samo za vec ucitane ispite, pa bi izbor na klik uzeo pitanja
     // iz tog jednog ispita umjesto iz cijele banke — tada se, kao i prije, prvo ucitava sve.
@@ -103,12 +117,7 @@ function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,o
     // izabrana pitanja — tipicno par chunkova umjesto cijele banke.
     const picks=pickBalanced(buildPool(),targetLabels,trainCount);
     if(!picks.length){ if(onNoExams) onNoExams(); return; }
-    const need=[...new Set(picks.map(p=>p._examKey))].filter(k=>!isExamLoaded(k));
-    if(need.length){
-      if(onPrepareExams) onPrepareExams(need,function(){ _launchTraining(_resolve(picks)); });
-      return;
-    }
-    _launchTraining(_resolve(picks));
+    _prepareAndLaunch(picks,{});
   }
 
   const mat=nextMatura(); const days=mat.days;
