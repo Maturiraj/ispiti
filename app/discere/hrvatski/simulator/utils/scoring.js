@@ -1,11 +1,11 @@
 // Ocjena testa iz hrvatskog. Isti izračun koriste poslužitelj (lib/exam-secrets/subjects/hrv.js)
 // i lokalne vježbe složene od više ispita, pa se rezultat ne može razići.
 import { chk } from './qcore.js';
-import { getRok, OPCE_GRANICE } from '../data/rokovi.js';
+import { blockFor, structureFor, OPCE_GRANICE } from '../data/rokovi.js';
 
 /** Najveći broj bodova testa. Vježba bez roka nosi bod po čestici. */
 export function getMaxBodovi(examKey, cestica) {
-  return getRok(examKey)?.test.bodovi ?? cestica;
+  return blockFor(examKey, 'test')?.points ?? cestica;
 }
 
 /** Ocjena prema donjim granicama za 2, 3, 4 i 5. */
@@ -56,7 +56,7 @@ export function scoreExam(qs, answers, examKey) {
   const pct = total > 0 ? Math.round(cor / total * 100) : 0;
   const bodovi = Math.round(cor / Math.max(total, 1) * getMaxBodovi(examKey, total));
   return {
-    scores, parts, cor, total, pct, grade: getOcjena(pct, getRok(examKey)?.granice), bodovi,
+    scores, parts, cor, total, pct, grade: getOcjena(pct, structureFor(examKey)?.granice), bodovi,
     xpGain: calcXpGain(pct, total), topicBreakdown,
   };
 }

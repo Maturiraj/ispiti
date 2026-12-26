@@ -2,7 +2,7 @@
 import React, { useState, useMemo, Fragment } from 'react';
 import { FixedSizeList } from 'react-window';
 import { EXAMS, ESEJI, SAZECI, TOPIC_LABELS, TOPIC_GROUPS } from '../hrvatskiSimulatorData';
-import { getRok } from '../data/rokovi';
+import { blockFor } from '../data/rokovi';
 import { e, lsSave } from '../utils/helpers';
 import { PojmovnikModal } from './modals/Modals';
 
@@ -88,7 +88,7 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak}){
         e("p",null,"Rješavaj bez vremenskog ograničenja. Provjera po zadatku, točni odgovori i objašnjenja otvaraju se nakon što ispit prvi put predaš.")
       ),
       e("div",{className:"modecard",onClick:()=>onExamMode(selectedExamKey)},
-        e("h3",null,"🎓 Ispitni mod ("+getRok(selectedExamKey)?.test.trajanjeMin+" min)"),
+        e("h3",null,"🎓 Ispitni mod ("+blockFor(selectedExamKey,"test")?.minutes+" min)"),
         e("p",null,"Simulacija stvarne mature s timerom. Odgovori se ocjenjuju na kraju. Testiraj se pod pritiskom.")
       ),
 

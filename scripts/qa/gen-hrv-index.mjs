@@ -11,7 +11,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { getRok, rokEseja } from '../../app/discere/hrvatski/simulator/data/rokovi.js'
+import { blockFor, rokEseja } from '../../app/discere/hrvatski/simulator/data/rokovi.js'
 
 export const DATA_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'app/discere/hrvatski/simulator/data',
@@ -28,9 +28,9 @@ const mapValues = (map, fn) => Object.fromEntries(Object.entries(map).map(([key,
 
 /** Trajanje i broj riječi vode se po roku, u rokovi.json. */
 function withRok(entry, part) {
-  const rok = getRok(rokEseja(entry))?.[part]
+  const rok = blockFor(rokEseja(entry), part)
   if (!rok) throw new Error(`rokovi.json nema podatke: ${entry.key} (${part})`)
-  return { ...entry, trajanje: rok.trajanjeMin, minRijeci: rok.minRijeci, maxRijeci: rok.maxRijeci }
+  return { ...entry, trajanje: rok.minutes, minRijeci: rok.minWords, maxRijeci: rok.maxWords }
 }
 
 function examEntry(exam) {

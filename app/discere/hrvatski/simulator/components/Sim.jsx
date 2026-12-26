@@ -4,7 +4,7 @@ import confetti from 'canvas-confetti';
 import { EXAMS, TOPIC_LABELS, TLBL } from '../hrvatskiSimulatorData';
 import { e, LL, chk, hasAns, lsSave, playWrongSound, xpProgress, getLevel, qIdentity, computeSecLeft } from '../utils/helpers';
 import { getMaxBodovi, scoreExam } from '../utils/scoring';
-import { getRok } from '../data/rokovi';
+import { blockFor } from '../data/rokovi';
 import { submitGrade, newAttemptId, gradeErrorMessage } from '@/lib/discere/grade-client';
 import { GRADE_AUTO_RETRY_MAX_SEC } from '@/lib/exam-secrets/grade-policy';
 import ShareStoryCard from '@/components/shared/ShareStoryCard';
@@ -266,7 +266,7 @@ function SimScreen({userId,exam,practice,examMode,onExit,onDone,onGoToExam,userD
   const touchStartX=useRef(0);
   const qStart=useRef(Date.now());
 
-  const examMinutes=getRok(exam?.key)?.test.trajanjeMin;
+  const examMinutes=blockFor(exam?.key,"test")?.minutes;
   const TOTAL_SEC=examMode?examMinutes*60:null;
   // Rok predaje je apsolutni timestamp da reload (ili zatvaranje kartice) ne resetira ispit.
   const[deadline]=useState(()=>examMode?(_savedExam?.deadline||Date.now()+TOTAL_SEC*1000):null);
