@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 
 /**
@@ -397,8 +397,9 @@ describe('soc engine — rješenja u vježbi tek nakon prve predaje', () => {
     let alerts = 0
     ctx.win.alert = () => { alerts += 1 }
     await openPractice(ctx, 'Vježbanje s timerom')
+    // Predaju pokreće efekt, pa je pod opterećenjem može odgoditi više od jednog tika.
+    await vi.waitFor(() => expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1), { timeout: 5000 })
     const submits = ctx.of('DISCERE_SUBMIT')
-    expect(submits).toHaveLength(1)
     ctx.toFrame({ type: 'DISCERE_GRADE_ERROR', attemptId: submits[0].attemptId, status: 422, error: 'Odgovori na sve zadatke.' })
     await tick(150)
     expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1)
