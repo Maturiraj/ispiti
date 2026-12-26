@@ -100,9 +100,8 @@ zapisa ima `no-store`.
 
 Odgovori svih ruta imaju `Cache-Control: private, no-store` i `Vary: Cookie`. Potrebne su
 migracije `20260922000001`, `20260922010000` i `attempt_record` iz modula `server`.
-Hrvatski dobiva ista pravila kad prijeđe na zajedničke rute (odjeljak 8). Do tada
-njegove rezultate upisuje preglednik, pa se percentil za njega ne prikazuje. Pokusna biologija je
-izuzeta i ista pravila dobiva prije objave.
+Pokusna biologija je izuzeta i ista
+pravila dobiva prije objave.
 
 Sljedeće bilješke opisuju ranije faze. U slučaju razlike primjenjuje se odjeljak 5.
 
@@ -205,7 +204,7 @@ ključeve u javni payload.
 | Predmet | Status | Javni payload | Tajni store |
 | --- | --- | --- | --- |
 | engleski (`eng`) | **migriran** (Faza 1) | `content/eng/exams/<examKey>.json` | `lib/data/eng/secrets/<examKey>.json` |
-| hrvatski (`hrv`) | nije migriran | statički uvoz u `HrvatskiSimulator.jsx` | — |
+| hrvatski (`hrv`) | **migriran** | `lib/exam-secrets/subjects/hrv.js`, iz izvora na poslužitelju | isti izvor: `app/discere/hrvatski/simulator/data/` |
 | matematika (`mat`) | **migriran** (26. 12. 2026.) | `lib/exam-secrets/subjects/mat.js` iz `content/simulator/mat/exams/*.mjs` | isti modul, samo na poslužitelju |
 | sociologija (`soc`) | **migriran** (Faza 2) | `content/soc/exams/<examKey>.json` | `lib/data/soc/secrets/<examKey>.json` |
 
@@ -424,6 +423,31 @@ Mrežni pozivi imaju strop (`AbortSignal.timeout`: 20 s za dohvat ispita, 30 s z
 Bez njega `fetch` nad vezom koja nestane bez RST-a nikad ne razriješi promise, pa gumb
 zauvijek stoji na „Predajem…“, a ekran na „Učitavamo...“ — bez ijednog puta prema ponovnom
 pokušaju.
+
+#### Hrvatski — kako radi
+
+Izvor istine ostaje `app/discere/hrvatski/simulator/data/exams/index.js`, a objašnjenja krivih
+odgovora `data/distraktoriData.js`. Sve te datoteke nose oznaku `@exam-secret`, pa sloj A pada
+ako ih dosegne klijentski graf. Adapter ih uvozi na zahtjev i sam odvaja javna polja od
+tajnih; nema druge kopije sadržaja. Id zadatka u rutama je uvijek tekst.
+
+- **Preglednik** statički ima `data/simulatorIndex.json` (konstante, popis ispita s brojem
+  zadataka i tema) i `data/esejiTekstovi.json` (tekstovi i smjernice, bez ključa). Generira ih
+  `node scripts/qa/gen-hrv-index.mjs`; nakon izmjene izvora pokreni ga ponovno, inače test pada.
+- **Ocjena** (`utils/scoring.js`) broji samo zadatke `mc`. Tri zadatka povezivanja (`mat`)
+  dobivaju točno ili netočno, ali ne mijenjaju postotak. Isti izračun vrijedi za gosta.
+- **Razrada** uz `sol` i `exp` nosi `distraktori`.
+- **Vježbe iz više ispita** (dnevni izazov, adaptivni trening, tema, greške, spremljena pitanja)
+  dio su Standard plana. `GET /api/sim/<predmet>/submitted` vraća ključeve predanih ispita, a
+  preglednik dohvaća samo njih. Rješenja i dalje otvara ruta svakog ispita.
+- **Pregled ispita** besplatnom planu daje zadatke odabranog ispita; pretraga svih ispita dio je
+  Standard plana. Rješenja se vide samo za predane ispite.
+- **Model-ključ eseja** daje `GET /api/sim/<predmet>/essay/<ključ>` (Standard i Pro). Sučelje ga
+  traži tek kad učenik završi esej, na klik ili za AI ocjenu.
+- **Nacrt ispita** nosi i nepotvrđenu predaju (`pending`). Ona se šalje s istim `attemptId` kad
+  se ispit ponovno otvori, i nakon isteka roka.
+
+Uvezena pitanja učenika ostaju na uređaju i ocjenjuju se lokalno.
 
 ## Automatska provjera
 

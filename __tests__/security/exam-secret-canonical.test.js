@@ -439,7 +439,7 @@ describe('createCanonicalAdapter — ocjenjivanje', () => {
 /* ── registar ──────────────────────────────────────────────────────────────── */
 
 describe('registry — canonical predmeti i stubovi', () => {
-  it('svaki runtime:canonical predmet iz registra ima adapter, uz eng i soc', async () => {
+  it('svaki runtime:canonical predmet iz registra ima adapter, uz eng, soc i hrv', async () => {
     const registry = await import('@/lib/exam-secrets/registry')
     const { DISCERE_SUBJECTS } = await import('@/lib/discere/subject-registry')
     registry.resetRegistry()
@@ -454,19 +454,18 @@ describe('registry — canonical predmeti i stubovi', () => {
     }
     expect(registry.getAdapter('eng')).toBeTruthy()
     expect(registry.getAdapter('soc')).toBeTruthy()
+    expect(registry.getAdapter('hrv')).toBeTruthy()
   })
 
-  it('hrv je registriran kao stub — loadPublic null, dakle 404', async () => {
+  it('nijedan predmet s prihvaćenim ispitima nije ostao bez pravog adaptera', async () => {
     const registry = await import('@/lib/exam-secrets/registry')
+    const { OFFICIAL_SUBJECTS } = await import('@/lib/exam-secrets/official-result')
     registry.resetRegistry()
     registry.registerBuiltInSubjects()
-
-    for (const subject of ['hrv']) {
-      const adapter = registry.getAdapter(subject)
-      expect(adapter, subject).toBeTruthy()
-      await expect(adapter.loadPublic('2024_ljeto')).resolves.toBeNull()
-      await expect(adapter.loadSecrets('2024_ljeto')).resolves.toBeNull()
-      expect(() => adapter.score([], {}, {})).toThrow()
+    const keys = { eng: '2024_ljeto', soc: '2024_ljeto', hrv: '2024_ljeto', mat: '2024_ljeto_A' }
+    expect([...OFFICIAL_SUBJECTS].sort()).toEqual(Object.keys(keys).sort())
+    for (const [subject, key] of Object.entries(keys)) {
+      expect((await registry.getAdapter(subject).loadPublic(key)).qs.length, subject).toBeGreaterThan(0)
     }
   })
 })

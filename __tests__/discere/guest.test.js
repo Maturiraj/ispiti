@@ -97,8 +97,14 @@ it('istekla sesija nije gost: odgovor je 401, bez ocjene i rješenja', async () 
   expect(await res.json()).not.toHaveProperty('officialAnswers')
 })
 
-it('ocjena gosta slijedi pragove pojedinog predmeta', async () => {
-  const { legacyGrade } = await import('@/lib/exam-secrets/guest')
-  expect([49,50,60,75,89,90].map(p => legacyGrade('hrv',p))).toEqual([1,2,3,4,4,5])
-  expect([39,40,55,70,84,85].map(p => legacyGrade('mat',p))).toEqual([1,2,3,4,4,5])
+it.each(['hrv','mat'])('gost %s dobiva istu ocjenu kao prijavljeni učenik', async subject => {
+  const { getAdapter } = await import('@/lib/exam-secrets/registry')
+  const key = latestSummer(await catalog(subject))
+  const adapter = getAdapter(subject)
+  const { qs, meta } = await adapter.loadPublic(key)
+  const answers = fill(qs)
+  const {pct,grade,cor,total} = await adapter.score(qs, await adapter.loadSecrets(key), answers, meta)
+  const res = await POST(new Request('https://localhost',{method:'POST',headers:{'x-real-ip':'ista-'+subject},
+    body:JSON.stringify({examKey:key,answers,examMode:true,guest:true,attemptId:'guest-ista-1'})}),{params:{subject}})
+  expect(await res.json()).toEqual({pct,grade,cor,total})
 })

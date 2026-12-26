@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
-import { officialResult } from '@/lib/exam-secrets/official-result'
+import { OFFICIAL_SUBJECTS, officialResult } from '@/lib/exam-secrets/official-result'
 import { asKeySet, getAdapter } from '@/lib/exam-secrets/registry'
 import { mergeSecretsWithAllowance, countLeavesIn, stripQuestions } from '@/lib/exam-secrets'
 import { UNLIMITED, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
@@ -11,7 +11,6 @@ import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@
 import {
   FREE_EXAM_FETCH_LIMIT,
   FREE_EXAM_FETCH_WINDOW_MS,
-  OFFICIAL_SUBJECTS,
 } from '@/lib/exam-secrets/grade-policy'
 
 export const dynamic = 'force-dynamic'

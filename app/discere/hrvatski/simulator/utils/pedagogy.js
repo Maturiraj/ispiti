@@ -100,14 +100,15 @@ export function getDueReviews(errorTracker) {
  * @param {object} errorTracker - trenutni prev.errorTracker
  * @param {string} examKey - result.examKey (fallback kad q nema _examKey)
  * @param {function} sm2UpdateFn - sm2Update
+ * @param {function} [check] - (pitanje, odgovor) => true|false|null; za ispit koji ocjenjuje poslužitelj
  * @returns {object} novi errorTracker
  */
-export function buildTrackerUpdate(qs, answers, errorTracker, examKey, sm2UpdateFn) {
+export function buildTrackerUpdate(qs, answers, errorTracker, examKey, sm2UpdateFn, check = chk) {
   const tracker = { ...(errorTracker || {}) };
   const ident = q => qIdentity(q, { key: examKey });
   (qs || []).forEach(q => {
     if (q.type !== "mc") return;
-    const outcome = chk(q, answers?.[q.id]);
+    const outcome = check(q, answers?.[q.id]);
     const id = ident(q);
     const key = id.examKey + "_" + id.qid;
     if (outcome === false) {
@@ -273,10 +274,10 @@ function calcConfStats(entries) {
 
 /**
  * Generate strategy tips based on exam performance and timing data.
- * @param {object} params - { qTimes, answers, questions, pct, grade, examMode }
+ * @param {object} params - { qTimes, answers, questions, pct, grade, examMode, isWrong? }
  * @returns {Array} array of {type, icon, title, detail} tip objects
  */
-export function generateStrategyTips({ qTimes, answers, questions, pct, grade, examMode }) {
+export function generateStrategyTips({ qTimes, answers, questions, pct, grade, examMode, isWrong: wrong = q => answers[q.id] !== q.sol?.cl }) {
   const tips = [];
   const mcQs = (questions || []).filter(q => q.type === "mc");
   if (mcQs.length === 0) return tips;
@@ -289,7 +290,7 @@ export function generateStrategyTips({ qTimes, answers, questions, pct, grade, e
 
   // Tip 1: Questions where student was too fast AND got wrong
   const rushErrors = times.filter(t => {
-    const isWrong = answers[t.q.id] !== t.q.sol?.cl;
+    const isWrong = wrong(t.q);
     return isWrong && t.time < avgTime * 0.5 && t.time < 20;
   });
   if (rushErrors.length > 0) {
@@ -304,7 +305,7 @@ export function generateStrategyTips({ qTimes, answers, questions, pct, grade, e
 
   // Tip 2: Questions where student spent too long AND still got wrong
   const slowErrors = times.filter(t => {
-    const isWrong = answers[t.q.id] !== t.q.sol?.cl;
+    const isWrong = wrong(t.q);
     return isWrong && t.time > avgTime * 2;
   });
   if (slowErrors.length > 0) {
@@ -338,7 +339,7 @@ export function generateStrategyTips({ qTimes, answers, questions, pct, grade, e
     if (!q.topic) return;
     if (!topicErrors[q.topic]) topicErrors[q.topic] = { wrong: 0, total: 0 };
     topicErrors[q.topic].total++;
-    if (answers[q.id] !== q.sol?.cl) topicErrors[q.topic].wrong++;
+    if (wrong(q)) topicErrors[q.topic].wrong++;
   });
   const weakestTopic = Object.entries(topicErrors)
     .filter(([, d]) => d.total >= 3 && d.wrong / d.total > 0.5)

@@ -3,6 +3,8 @@ import { expect, it } from 'vitest'
 import { countUnanswered, isAnswered } from '@/lib/exam-secrets/complete'
 import { matAdapter } from '@/lib/exam-secrets/subjects/mat'
 import matIndex from '@/content/simulator/mat/index.json'
+import { hrvAdapter } from '@/lib/exam-secrets/subjects/hrv'
+import { EXAMS } from '@/app/discere/hrvatski/simulator/hrvatskiSimulatorData'
 
 it.each([
   ['jedan odgovor', { type: 'mc', opts: ['x', 'y'] }, ['A', 'B'], ['C', 'x', '', undefined, ['A']]],
@@ -41,6 +43,20 @@ it('mat: slovo i upisan broj ili izraz svih ispita su potpuni odgovori', async (
     for (const pick of [q => q.opts ? 'A' : '3,5', q => q.opts ? 'D' : '√2/2 cm']) {
       const answers = Object.fromEntries(auto.map(q => [q.id, pick(q)]))
       expect(countUnanswered(qs, scores, answers), key).toBe(0)
+    }
+  }
+})
+
+it('hrv: svaki ponuđeni odgovor svih ispita je potpun', async () => {
+  for (const key of Object.keys(EXAMS)) {
+    const { qs, meta } = await hrvAdapter.loadPublic(key)
+    const secrets = await hrvAdapter.loadSecrets(key)
+    const missing = answers => countUnanswered(qs, hrvAdapter.score(qs, secrets, answers, meta).scores, answers)
+    expect(missing({}), key).toBe(qs.length)
+    for (let choice = 0; choice < Math.max(...qs.map(q => q.opts.length)); choice += 1) {
+      expect(missing(Object.fromEntries(qs.map(q => [q.id, q.items
+        ? Object.fromEntries(q.items.map((item, i) => [item, q.opts[(i + choice) % q.opts.length]]))
+        : 'ABCDEF'[choice % q.opts.length]]))), key).toBe(0)
     }
   }
 })

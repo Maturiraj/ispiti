@@ -1,3 +1,4 @@
+// @exam-secret — samo poslužitelj (ADR-001)
 /* Auto-split from hrvatskiSimulatorData.js — year 2022 */
 /* DO NOT EDIT — regenerate with: node scripts/split-simulator-data.mjs */
 

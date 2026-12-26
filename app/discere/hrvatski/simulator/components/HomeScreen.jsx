@@ -4,12 +4,11 @@ import { EXAMS, ESEJI, SAZECI, LEVEL_NAMES, TOPIC_LABELS, XP_LEVELS } from '../h
 import { e, getLevel, xpProgress, xpToNext } from '../utils/helpers';
 import { calcTopicMastery, getDueReviews, MASTERY_LEVELS } from '../utils/pedagogy';
 import { AnalyticsPanel } from './analytics/AnalyticsPanel';
-import { isHrvFreePracticeExam } from '@/components/discere/paywall/paywallHelpers';
 
 // Shared accessibility props for interactive divs (keyboard + screen reader)
 const accBtn={role:"button",tabIndex:0,onKeyDown:ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();ev.currentTarget.click();}}};
 
-function YearGroup({year,examList,onExam,isPaid}){
+function YearGroup({year,examList,onExam}){
   const yearExams=examList.filter(ex=>ex.year===year);
   const[open,setOpen]=useState(false);
   const[selRazina,setSelRazina]=useState(null);
@@ -30,12 +29,12 @@ function YearGroup({year,examList,onExam,isPaid}){
   const expectedSeasons=SEZONE_PO_GODINI[year]||["ljeto","jesen"];
 
   const imaPrivih=yearExams.some(ex=>ex.pravi);
-  const totalQ=yearExams.reduce((a,ex)=>a+ex.qs.length,0);
+  const totalQ=yearExams.reduce((a,ex)=>a+ex.qCount,0);
 
   function renderSeasonRow(season,razina){
     const examKey=year+"_"+season+(razina?"_"+razina:"");
     const exam=EXAMS[examKey];
-    const dostupno=!!(exam&&exam.pravi&&exam.qs.length>0);
+    const dostupno=!!(exam&&exam.pravi&&exam.qCount>0);
     const esejKey=year+"_"+season+"_esej_"+(razina||"B");
     const esejObj=ESEJI[esejKey]||ESEJI[year+"_"+season+"_esej_B"]||ESEJI[year+"_"+season+"_esej_A"]||ESEJI[year+"_"+season+"_esej"];
     const imaEsej=!!esejObj;
@@ -62,9 +61,7 @@ function YearGroup({year,examList,onExam,isPaid}){
       onClick:()=>onExam(examKey)},
       e("div",{style:{display:"flex",alignItems:"center",width:"100%",gap:8}},
         e("span",{className:seasonClass},seasonLabel),
-        e("span",{className:"exrow-sub-info"},exam.qs.length+" pitanja"),
-        isHrvFreePracticeExam(examKey)&&(isPaid===undefined||!isPaid)&&e("span",{style:{fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:99,
-          background:"rgba(62,207,110,.12)",border:"1px solid rgba(62,207,110,.35)",color:"var(--green)"}},"🆓 Besplatno u cijelosti"),
+        e("span",{className:"exrow-sub-info"},exam.qCount+" pitanja"),
         e("span",{style:{color:"var(--muted)",fontSize:16,marginLeft:"auto"}},"→")
       ),
       e("div",{style:{display:"flex",flexDirection:"column",gap:4,paddingLeft:2}},
@@ -189,8 +186,8 @@ function YearGroup({year,examList,onExam,isPaid}){
   );
 }
 
-function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,onStats,onBrowse,onEsej,onSazetak,onLektire,onPojmovnik,onImporter,onDDay,onDaily,onAdaptive,onGameMode,onWrapped,onAIPlan,customQs,onClearCustom,onShowDisclaimer,userData,toggles,isPaid}){
-  const examList=Object.values(EXAMS).filter(ex=>Array.isArray(ex.qs));
+function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,onStats,onBrowse,onEsej,onSazetak,onLektire,onPojmovnik,onImporter,onDDay,onDaily,onAdaptive,onGameMode,onWrapped,onAIPlan,customQs,onClearCustom,onShowDisclaimer,userData,toggles}){
+  const examList=Object.values(EXAMS);
   const[bookmarkCount]=useState(()=>{try{return Object.keys(JSON.parse(localStorage.getItem("discere_hrv_bookmarks")||"{}")).length;}catch(err){return 0;}});
   const[showTopics,setShowTopics]=useState(false);
   return e(Fragment,null,
@@ -274,7 +271,7 @@ function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,on
         (()=>{
           const history=userData?.history||[];
           const usedKeys=new Set(history.map(h=>h.examKey));
-          const examArr=Object.values(EXAMS).filter(ex=>ex.pravi&&Array.isArray(ex.qs)&&ex.qs.length>0);
+          const examArr=Object.values(EXAMS).filter(ex=>ex.pravi&&ex.qCount>0);
           const unused=examArr.filter(ex=>!usedKeys.has(ex.key));
           // Smart: pick exam covering user's weakest topic
           const topicStats={};
@@ -291,7 +288,7 @@ function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,on
           let rec=null;
           if(slabaTema&&unused.length>0){
             rec=unused
-              .map(ex=>({ex,cnt:ex.qs.filter(q=>q.topic===slabaTema).length}))
+              .map(ex=>({ex,cnt:ex.topics[slabaTema]||0}))
               .sort((a,b)=>b.cnt-a.cnt)
               .find(({cnt})=>cnt>2)?.ex;
           }
@@ -300,9 +297,9 @@ function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,on
           const isNew=!usedKeys.has(rec.key);
           const rokIco=rec.season==="ljeto"?"☀️":rec.season==="zima"?"❄️":"🍂";
           const rokNaziv=(rec.season==="ljeto"?"Ljetni":rec.season==="zima"?"Zimski":"Jesenski")+" rok "+rec.year+(rec.razina?" · Razina "+rec.razina:"");
-          const hint=slabaTema&&rec.qs.filter(q=>q.topic===slabaTema).length>2
-            ?"Sadrži "+rec.qs.filter(q=>q.topic===slabaTema).length+" pit. iz: "+(TOPIC_LABELS[slabaTema]||slabaTema)
-            :isNew?rec.qs.length+" pitanja · Još nisi rješavao/la"
+          const hint=slabaTema&&rec.topics[slabaTema]>2
+            ?"Sadrži "+rec.topics[slabaTema]+" pit. iz: "+(TOPIC_LABELS[slabaTema]||slabaTema)
+            :isNew?rec.qCount+" pitanja · Još nisi rješavao/la"
                   :"Ponovi za bolji rezultat";
           return e("div",{className:"hg-rec"},
             e("div",{className:"hg-rec-label"},isNew?"✨ Preporučeno za tebe":"↩ Nastavi učenje"),
@@ -533,7 +530,7 @@ function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,on
       (()=>{
         const history=userData?.history||[];
         const rijeseni=new Set(history.map(h=>h.examKey));
-        const examArr=Object.values(EXAMS).filter(ex=>ex.pravi&&Array.isArray(ex.qs)&&ex.qs.length>0);
+        const examArr=Object.values(EXAMS).filter(ex=>ex.pravi&&ex.qCount>0);
         // Neriješeni ispiti
         const nerijeseni=examArr.filter(ex=>!rijeseni.has(ex.key));
         if(nerijeseni.length===0) return null;
@@ -556,7 +553,7 @@ function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,on
         if(slabaTema){
           // Ispit s najviše pitanja iz slabe teme
           rec=nerijeseni
-            .map(ex=>({ex,cnt:ex.qs.filter(q=>q.topic===slabaTema).length}))
+            .map(ex=>({ex,cnt:ex.topics[slabaTema]||0}))
             .sort((a,b)=>b.cnt-a.cnt)
             .find(({cnt})=>cnt>2)?.ex;
         }
@@ -567,8 +564,8 @@ function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,on
         if(!rec) return null;
 
         const rok=(rec.season==="ljeto"?"☀️ Ljetni":rec.season==="zima"?"❄️ Zimski":"🍂 Jesenski")+" rok "+rec.year+".";
-        const razlog=slabaTema&&rec.qs.filter(q=>q.topic===slabaTema).length>2
-          ? "Sadrži "+rec.qs.filter(q=>q.topic===slabaTema).length+" pitanja iz teme gdje si najslabiji/a: "+TOPIC_LABELS[slabaTema]
+        const razlog=slabaTema&&rec.topics[slabaTema]>2
+          ? "Sadrži "+rec.topics[slabaTema]+" pitanja iz teme gdje si najslabiji/a: "+TOPIC_LABELS[slabaTema]
           : "Najnoviji ispit koji još nisi rješavao/la";
 
         return e("div",{style:{
@@ -599,7 +596,7 @@ function Home({onExam,onPractice,onPracticeList,onFilter,onErrors,onBookmarks,on
         e("div",{className:"exhdr",style:{padding:"14px 4px",fontSize:11}},"Dostupni ispiti"),
         (()=>{
           const years=[...new Set(examList.map(ex=>ex.year))].sort((a,b)=>b-a);
-          return years.map(year=>e(YearGroup,{key:year,year,examList,onExam,isPaid}));
+          return years.map(year=>e(YearGroup,{key:year,year,examList,onExam}));
         })()
       ),
 
