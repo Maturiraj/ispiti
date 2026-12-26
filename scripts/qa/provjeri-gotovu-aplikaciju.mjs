@@ -26,6 +26,8 @@ const SECRET_FIELDS = new Set(['exp', 'why', 'steps', 'explanation', 'solution',
 const QUESTION_FIELDS = new Set(['q', 'prompt'])
 /** Kraći tekst nije pouzdan otisak. */
 const MIN_TEXT = 32
+/** Razrada zna biti samo opća formula ili pravilo, koje stoji i u skriptama. */
+const MIN_SECRET = 48
 const KEY_LENGTH = 16
 const ANSWER_FIELD = /(?:\\?["'])?\bsol(?:\\?["'])?\s*:\s*\{\s*(?:\\?["'])?(?:cl|cls|ans|alt|pairs|ex|rubric)\b|(?:\\?["'])(?:correct|accepted|officialText)(?:\\?["'])\s*:/
 
@@ -49,20 +51,20 @@ function strings(value, visit, secret = false) {
 export function fingerprints(items) {
   const secrets = new Set()
   const questions = new Set()
-  const add = (set, text) => {
+  const add = (set, text, min) => {
     const clean = normalize(text)
-    if (clean.length >= MIN_TEXT) set.add(clean.slice(0, 80))
+    if (clean.length >= min) set.add(clean.slice(0, 80))
   }
   const walk = value => {
     if (!value || typeof value !== 'object') return
     if (Array.isArray(value)) { value.forEach(walk); return }
     for (const [key, item] of Object.entries(value)) {
-      if (QUESTION_FIELDS.has(key) && typeof item === 'string') add(questions, item)
+      if (QUESTION_FIELDS.has(key) && typeof item === 'string') add(questions, item, MIN_TEXT)
       else walk(item)
     }
   }
   for (const item of items) {
-    strings(item, text => add(secrets, text))
+    strings(item, text => add(secrets, text, MIN_SECRET))
     walk(item)
   }
   // Rečenica koja je i dio zadatka ne otkriva ništa.

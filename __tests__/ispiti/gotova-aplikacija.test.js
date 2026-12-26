@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { loadOfficial, scanDelivered, SUBJECTS } from '../../scripts/qa/provjeri-gotovu-aplikaciju.mjs'
 
-const question = { id: '1', q: 'Koji od navedenih gradova leži na ušću Neretve?', opts: ['Opuzen', 'Ploče'], sol: { cl: 'B' }, exp: 'Ploče su lučki grad na samom ušću rijeke Neretve u more.' }
+const question = { id: '1', q: 'Koji od navedenih gradova leži na ušću Neretve?', opts: ['Opuzen', 'Ploče'], sol: { cl: 'B' }, exp: 'Ploče su lučki grad na samom ušću rijeke Neretve u Jadransko more, a Opuzen leži uzvodno.' }
 const { sol, exp, ...open } = question
 const official = { proba: [{ qs: [question] }] }
 let root
