@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createProgressDb, officialRow } from '../discere/_progressDb'
 
 /**
  * ADR-001 — docs/ADR-001-ispitni-podaci.md
@@ -17,11 +18,13 @@ const EXAM_KEY = '2025_ljeto_A'
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
+  createAdminClient: vi.fn(),
   getUserTier: vi.fn(),
   checkRateLimit: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }))
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: mocks.createAdminClient }))
 vi.mock('@/lib/billing/subscriptions', () => ({ getUserTier: mocks.getUserTier }))
 // Mjesta kvote troši consumeRateLimitSlots, pa i on mora postojati u dvojniku —
 // implementiran preko istog mocka, da test vidi svaki ključ koji ruta zauzme.
@@ -101,29 +104,18 @@ function makeAdapter(overrides = {}) {
   }
 }
 
-/**
- * Supabase dvojnik. Lanac (.select().eq()….gte()) je thenable i razrješava se u
- * { data, error, count }; .maybeSingle() vraća `prior`; .insert() bilježi redak.
- */
-function makeSupabase({ user = { id: 'u1' }, count = 0, prior = null, insertError = null } = {}) {
-  const inserts = []
-  const from = vi.fn(() => {
-    const query = {}
-    for (const method of ['select', 'eq', 'gte', 'lte', 'order', 'limit', 'in']) {
-      query[method] = vi.fn(() => query)
-    }
-    query.maybeSingle = vi.fn(async () => ({ data: prior, error: null }))
-    query.insert = vi.fn((row) => {
-      inserts.push(row)
-      return Promise.resolve({ error: insertError })
-    })
-    query.then = (onOk, onErr) => Promise.resolve({ data: [], error: null, count }).then(onOk, onErr)
-    return query
+/** Korisnički i servisni klijent nad istom bazom (vidi discere/_progressDb.js). */
+function makeSupabase({ user = { id: 'u1' }, prior = null, insertError = null, rows = [] } = {}) {
+  const db = createProgressDb({
+    rows: prior ? [officialRow({ user_id: user.id, subject: SUBJECT, exam_key: EXAM_KEY, ...prior }), ...rows] : rows,
+    rateLimits: () => rateLimitSeen,
+    insertError,
   })
+  mocks.createAdminClient.mockReturnValue(db.admin)
   return {
-    inserts,
-    from,
-    client: { auth: { getUser: vi.fn(async () => ({ data: { user }, error: null })) }, from },
+    table: db.table,
+    inserts: db.inserts,
+    client: { auth: { getUser: vi.fn(async () => ({ data: { user }, error: null })) }, ...db.client(user?.id ?? null) },
   }
 }
 
@@ -394,18 +386,21 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(supabase.inserts[0].answers).toEqual(baseBody().answers)
   })
 
-  it('druga predaja unutar 60 s vraća 429 i ne upisuje ništa', async () => {
-    const supabase = makeSupabase()
-    mocks.createClient.mockResolvedValue(supabase.client)
+  it.each(['free', 'pro'])('%s: dok prva predaja nije upisana, sljedeća unutar 60 s čeka', async tier => {
+    mocks.getUserTier.mockResolvedValue(tier)
+    // Prvi upis nije uspio: razmak je potrošen, a službenog retka nema.
+    const failed = makeSupabase({ insertError: { code: '08006', message: 'veza prekinuta' } })
+    mocks.createClient.mockResolvedValue(failed.client)
     const { POST } = await loadRoutes(makeAdapter())
+    expect((await POST(...postRequest(baseBody('attempt-0001')))).status).toBe(503)
 
-    const first = await POST(...postRequest(baseBody('attempt-0001')))
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
     const second = await POST(...postRequest(baseBody('attempt-0002')))
-
-    expect(first.status).toBe(200)
     expect(second.status).toBe(429)
+    // Retry-After nosi odbrojavanje koje klijent prikaže prije ponovne predaje.
     expect(second.headers.get('Retry-After')).toBe('42')
-    expect(supabase.inserts).toHaveLength(1)
+    expect(db.table).toHaveLength(0)
     expect(mocks.checkRateLimit).toHaveBeenCalledWith('u1', `sim-grade:${SUBJECT}:${EXAM_KEY}`, 60000)
   })
 
@@ -426,22 +421,6 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(routes).toContain(`sim-grade:${SUBJECT}:${EXAM_KEY}`)
   })
 
-  it('razmak od 60 s vrijedi i za plaćeni tier (zaštita od dvostruke predaje)', async () => {
-    mocks.getUserTier.mockResolvedValue('pro')
-    const supabase = makeSupabase()
-    mocks.createClient.mockResolvedValue(supabase.client)
-    const { POST } = await loadRoutes(makeAdapter())
-
-    const first = await POST(...postRequest(baseBody('attempt-P001')))
-    const second = await POST(...postRequest(baseBody('attempt-P002')))
-
-    expect(first.status).toBe(200)
-    expect(second.status).toBe(429)
-    // Retry-After nosi odbrojavanje koje klijent prikaže prije ponovne predaje.
-    expect(second.headers.get('Retry-After')).toBe('42')
-    expect(supabase.inserts).toHaveLength(1)
-  })
-
   it('prekoračen dnevni budžet po (korisnik, ispit) vraća 429', async () => {
     const supabase = makeSupabase()
     mocks.createClient.mockResolvedValue(supabase.client)
@@ -456,7 +435,7 @@ describe('POST /api/sim/[subject]/grade', () => {
 
   it('budžet se broji u ai_rate_limit, ne u sim_progress (korisnik ga ne može obrisati)', async () => {
     // Redaka u sim_progress ima koliko god — brojanje ih više ne gleda.
-    const supabase = makeSupabase({ count: 99 })
+    const supabase = makeSupabase({ rows: Array.from({ length: 99 }, (_, i) => ({ user_id: 'u1', subject: SUBJECT, exam_key: EXAM_KEY, exam_mode: true, attempt_id: `stari-${i}` })) })
     mocks.createClient.mockResolvedValue(supabase.client)
     const { POST } = await loadRoutes(makeAdapter())
 
@@ -587,6 +566,83 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(payload).toMatchObject({ repeated:true, cor:0, grade:'nedovoljan', xpGain:0 })
     expect(supabase.inserts).toHaveLength(0)
     expect(mocks.checkRateLimit).not.toHaveBeenCalled()
+  })
+
+  it('službeni redak upisuje samo poslužitelj, uz potvrdu', async () => {
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const { POST } = await loadRoutes(makeAdapter())
+    await POST(...postRequest(baseBody()))
+    expect(db.table).toHaveLength(1)
+    expect(db.table[0]).toMatchObject({ verified: true, source: 'ispit', exam_mode: true })
+  })
+
+  it('zapis iz preglednika nije predaja: prva prava predaja ga zamjenjuje', async () => {
+    const officialId = 'exam:' + SUBJECT + ':' + EXAM_KEY
+    const forged = { user_id: 'u1', subject: SUBJECT, exam_key: EXAM_KEY, exam_mode: true, pct: 100, attempt_id: officialId }
+    const db = makeSupabase({ rows: [forged] })
+    mocks.createClient.mockResolvedValue(db.client)
+    const { POST } = await loadRoutes(makeAdapter())
+    const result = await (await POST(...postRequest(baseBody()))).json()
+    expect(result.repeated).toBeUndefined()
+    expect(db.table).toHaveLength(1)
+    expect(db.table[0]).toMatchObject({ verified: true, pct: 67 })
+  })
+
+  /** Nova instanca poslužitelja: ista baza, prazna memorija. */
+  async function freshInstance(adapter = makeAdapter()) {
+    vi.resetModules()
+    return (await loadRoutes(adapter)).POST
+  }
+
+  it('ponovljen zahtjev nakon prekida mreže vraća izvorni rezultat i na drugoj instanci', async () => {
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const first = await (await (await freshInstance())(...postRequest(baseBody('attempt-NET1')))).json()
+    const retry = await (await (await freshInstance())(...postRequest(baseBody('attempt-NET1')))).json()
+    expect(retry).toEqual(first)
+    expect(retry).not.toHaveProperty('repeated')
+    expect(retry.xpGain).toBeGreaterThan(0)
+    expect(db.table).toHaveLength(1)
+  })
+
+  it.each([
+    ['isti odgovori, novi pokušaj', 'attempt-NET2', {}],
+    ['isti pokušaj, drugi odgovori', 'attempt-NET1', { q1: 'b' }],
+  ])('%s je vježba, i kad se ponovi', async (_, attemptId, change) => {
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    await (await freshInstance())(...postRequest(baseBody('attempt-NET1')))
+    const body = { ...baseBody(attemptId), answers: { ...baseBody().answers, ...change } }
+    for (let i = 0; i < 2; i += 1) {
+      const again = await (await (await freshInstance())(...postRequest(body))).json()
+      expect(again).toMatchObject({ repeated: true, xpGain: 0 })
+    }
+    expect(db.table).toHaveLength(1)
+    expect(db.table[0].pct).toBe(67)
+  })
+
+  it.each([
+    ['različite predaje', 'attempt-SIM2', { q1: 'b', q2: 'b', q3: 'b' }, true],
+    ['isti zahtjev dvaput', 'attempt-SIM1', baseBody().answers, false],
+  ])('dvije istodobne predaje (%s): jedan službeni redak', async (_, secondId, answers, practice) => {
+    // Razmak ne pomaže kad je limiter nedostupan; odlučuje jedinstveni indeks.
+    mocks.checkRateLimit.mockImplementation(async (userId, route) => {
+      rateLimitSeen.add(userId + '|' + route)
+      return { limited: false, retryAfterSec: 0 }
+    })
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const { POST } = await loadRoutes(makeAdapter())
+    const results = await Promise.all([
+      POST(...postRequest(baseBody('attempt-SIM1'))),
+      POST(...postRequest({ ...baseBody(secondId), answers })),
+    ])
+    expect(results.map(r => r.status)).toEqual([200, 200])
+    const bodies = await Promise.all(results.map(r => r.json()))
+    expect(bodies.filter(b => b.repeated)).toHaveLength(practice ? 1 : 0)
+    expect(db.inserts).toHaveLength(2)
+    expect(db.table.filter(row => row.verified)).toHaveLength(1)
   })
 
   it('novi id ne mijenja prvi službeni rezultat', async () => {
@@ -727,6 +783,67 @@ describe('POST /api/sim/[subject]/grade — bodovi po pitanju (canonical adapter
   })
 })
 
+describe('vježba prije prve predaje ne vraća rješenja', () => {
+  const practice = (attemptId, answers = baseBody().answers) => ({ ...baseBody(attemptId), answers, examMode: false })
+
+  it.each(['free', 'starter', 'pro'])('%s: rezultat vježbe bez službenih odgovora i rubrike', async tier => {
+    mocks.getUserTier.mockResolvedValue(tier)
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const score = vi.fn((...args) => ({
+      ...fakeScore(...args),
+      points: { q1: { earned: 0.75, possible: 1 }, q4: { earned: 0, possible: 8 } },
+      review: { manual: { q4: { rubric: 'TAJNA-4', points: 8 } } },
+    }))
+    const { POST } = await loadRoutes(makeAdapter({ score }))
+    const raw = await (await POST(...postRequest(practice('attempt-LOCK')))).text()
+    for (const sentinel of [...SENTINELS, 'officialAnswers', '"review"', '0.75']) expect(raw).not.toContain(sentinel)
+    expect(JSON.parse(raw).scores).toEqual({ q1: true, q2: false, q3: true, q4: null })
+    // Vježba nije predaja: ne otvara rješenja.
+    expect(db.table.filter(row => row.exam_mode)).toHaveLength(0)
+  })
+
+  it('plaćeni plan dobiva službene odgovore u vježbi tek nakon predaje', async () => {
+    mocks.getUserTier.mockResolvedValue('pro')
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const { POST } = await loadRoutes(makeAdapter())
+    const next = async body => {
+      rateLimitSeen.delete(`u1|sim-grade:${SUBJECT}:${EXAM_KEY}`)
+      return (await POST(...postRequest(body))).json()
+    }
+    expect(await next(practice('attempt-PR01'))).toMatchObject({ awaitingSubmission: true })
+    await next(baseBody('attempt-EX01'))
+    const after = await next(practice('attempt-PR02'))
+    expect(after.officialAnswers).toEqual({ q1: 'a', q2: 'b', q3: 'a' })
+    expect(after).not.toHaveProperty('awaitingSubmission')
+    // Isti pokušaj vježbe nakon predaje ne ostaje zaključan zbog predmemorije.
+    expect((await next(practice('attempt-PR01'))).officialAnswers).toBeTruthy()
+  })
+
+  it('prije predaje ni plaćeni plan ne može pogađati bez budžeta', async () => {
+    mocks.getUserTier.mockResolvedValue('pro')
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const { GRADE_PRACTICE_BUDGET, POST } = await loadGradeRoute(makeAdapter())
+    const next = async body => {
+      rateLimitSeen.delete(`u1|sim-grade:${SUBJECT}:${EXAM_KEY}`)
+      return (await POST(...postRequest(body))).status
+    }
+    for (let i = 0; i < GRADE_PRACTICE_BUDGET; i += 1) expect(await next(practice(`attempt-B00${i}`, { q1: String(i) }))).toBe(200)
+    expect(await next(practice('attempt-B009', { q1: 'a' }))).toBe(429)
+    expect(await next(practice('attempt-B009', { q1: 'a' }))).toBe(429)
+  })
+
+  it('redak iz preglednika ne služi za besplatno ocjenjivanje', async () => {
+    const db = makeSupabase({ rows: [{ user_id: 'u1', subject: SUBJECT, exam_key: EXAM_KEY, exam_mode: false, attempt_id: 'attempt-FAKE', answers: { q1: 'a' } }] })
+    mocks.createClient.mockResolvedValue(db.client)
+    const { GRADE_PRACTICE_BUDGET, POST } = await loadGradeRoute(makeAdapter())
+    consumeBudget(Array.from({ length: GRADE_PRACTICE_BUDGET }, (_, i) => i))
+    expect((await POST(...postRequest(practice('attempt-FAKE')))).status).toBe(429)
+  })
+})
+
 describe('registry — ugovor adaptera', () => {
   it('odbija adapter bez obavezne metode', async () => {
     const registry = await import('@/lib/exam-secrets/registry')
@@ -821,6 +938,8 @@ describe('rute nad pravim engleskim adapterom', () => {
 
   it.each(['starter', 'pro'])('%s dobiva razradu za kartice i greške samo u vježbanju', async tier => {
     mocks.getUserTier.mockResolvedValue(tier)
+    const rows = [officialRow({ user_id: 'u1', subject: 'eng', exam_key: ENG_KEY })]
+    mocks.createClient.mockResolvedValue(makeSupabase({ rows }).client)
     const { GET } = await loadEngRoutes()
     const load = async mode => (await GET(...engGetRequest(mode))).json()
     const practice = await load('practice')

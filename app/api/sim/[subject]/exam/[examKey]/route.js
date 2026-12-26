@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
+import { officialResult } from '@/lib/exam-secrets/official-result'
 import { asKeySet, getAdapter } from '@/lib/exam-secrets/registry'
 import { mergeSecretsWithAllowance, countLeavesIn, stripQuestions } from '@/lib/exam-secrets'
 import { UNLIMITED, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
@@ -103,9 +104,15 @@ export async function GET(request, { params } = {}) {
 
   let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
   let keys = 'none'
+  let awaitingSubmission = false
   if (paid && mode === 'practice' && ['eng', 'soc'].includes(subject)) {
     const allowed = asKeySet(adapter.allowedExamKeys(tier))
-    if (allowed === null || allowed.has(examKey)) {
+    const permitted = allowed === null || allowed.has(examKey)
+    // Rješenja u vježbi tek nakon prve predaje ovog ispita, na svim planovima.
+    const official = permitted ? await officialResult(supabase, user.id, subject, examKey) : null
+    if (official?.error) return fail('Vježbanje trenutno nije dostupno.', 503)
+    awaitingSubmission = permitted && !official.data
+    if (permitted && official.data) {
       const secrets = await adapter.loadSecrets(examKey)
       if (!secrets) return fail('Vježbanje trenutno nije dostupno.', 503)
       const merged = mergeSecretsWithAllowance(publicQs, secrets, UNLIMITED)
@@ -115,7 +122,8 @@ export async function GET(request, { params } = {}) {
   }
 
   return NextResponse.json(
-    { key: exam.key ?? examKey, meta: exam.meta ?? {}, texts: exam.texts ?? {}, qs, keys, ...version },
+    { key: exam.key ?? examKey, meta: exam.meta ?? {}, texts: exam.texts ?? {}, qs, keys,
+      ...(awaitingSubmission && { awaitingSubmission }), ...version },
     { headers: HEADERS },
   )
 }

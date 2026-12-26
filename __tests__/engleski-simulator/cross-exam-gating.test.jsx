@@ -130,6 +130,31 @@ describe('EngleskiSimulator — cross-exam ekrani iza Standarda', () => {
   }, 120000)
 })
 
+describe('plaćeni plan prije prve predaje', () => {
+  const [question] = OSNOVNA_EXAM.qs
+  const { sol, exp, ...locked } = question
+  beforeEach(() => {
+    auth.isPaid = true
+    OSNOVNA_EXAM.qs = [locked]
+    global.fetch = vi.fn(() => Promise.resolve({ json: () => Promise.resolve({}) }))
+    localStorage.setItem('engleski_simulator_user', JSON.stringify({
+      history: [{ examKey: OSNOVNA_EXAM.key, pct: 0, grade: 1 }],
+      errorTracker: { o1: { qid: 'o1', count: 1, examKey: OSNOVNA_EXAM.key, topic: 'reading' } },
+    }))
+  })
+  afterEach(() => {
+    localStorage.clear()
+    OSNOVNA_EXAM.qs = [question]
+    cleanup()
+  })
+
+  it.each(['Virtualni ispit', 'Vježbaj po temi', 'Dnevni izazov', 'Ponovi greške'])('%s traži prvu predaju', async label => {
+    render(e(EngleskiSimulator))
+    fireEvent.click(await screen.findByText(label))
+    expect(await screen.findByText('Prvo predaj jedan ispit')).toBeTruthy()
+  })
+})
+
 it.each([false,true])('plaćeno ponavljanje grešaka prenosi razradu u vježbu, Pro %s', async isPro => {
   auth.isPaid = true
   auth.isPro = isPro

@@ -2,15 +2,18 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computePercentile } from "@/lib/discere/percentile";
+import { officialResult } from "@/lib/exam-secrets/official-result";
 
 // GET /api/discere/percentile?subject=hrv&examKey=2025_ljeto_A&pct=72
 // → { n, percentile } — postotak maturanata s lošijim rezultatom na istom ispitu.
 // Vraća samo agregat: pojedinačni redovi ni user_id nikad ne izlaze iz rute.
-
+// Računa se samo iz zapisa koje je potvrdio poslužitelj; jedinstveni indeks jamči
+// jedan takav po učeniku i ispitu. Rezultat bez računa se ne sprema, pa ga ovdje nema.
 
 const PAGE = 1000;
 const MAX_ROWS = 20000;
 const CACHE_HEADERS = { "Cache-Control": "private, max-age=300" };
+const NO_STORE = { "Cache-Control": "private, no-store" };
 const DIST_TTL_MS = 5 * 60 * 1000;
 const DIST_MAX_KEYS = 200;
 const RATE_MAX = 20;
@@ -84,7 +87,6 @@ export async function GET(req) {
 
     if (!dist) {
       const admin = createAdminClient();
-      // Uključujemo prvi službeni rezultat, čak i ako je učenik ponovno polagao.
       const rows = [];
       for (let from = 0; from < MAX_ROWS; from += PAGE) {
         const { data, error } = await admin
@@ -92,8 +94,9 @@ export async function GET(req) {
           .select("user_id,pct")
           .eq("subject", subject)
           .eq("exam_key", examKey)
+          .eq("source", "ispit")
           .eq("exam_mode", true)
-          .order("created_at", { ascending: true })
+          .eq("verified", true)
           .order("id", { ascending: true })
           .range(from, from + PAGE - 1);
         if (error) throw error;
@@ -101,17 +104,14 @@ export async function GET(req) {
         if (data.length < PAGE) break;
       }
 
-      const first = new Map();
-      for (const row of rows) if (!first.has(row.user_id)) first.set(row.user_id, row);
-      dist = [...first.values()];
+      dist = rows;
       writeDist(cacheKey, dist);
     }
 
-    const { data: own, error } = await supabase.from("sim_progress").select("pct")
-      .eq("user_id", user.id).eq("subject", subject).eq("exam_key", examKey)
-      .eq("exam_mode", true).order("created_at").order("id").limit(1).maybeSingle();
+    const { data: own, error } = await officialResult(supabase, user.id, subject, examKey, "pct");
     if (error) throw error;
-    if (!own) return NextResponse.json({ n: dist.length, percentile: null }, { headers: CACHE_HEADERS });
+    // Bez vlastitog zapisa odgovor vrijedi samo sada: rezultat se možda još sprema.
+    if (!own) return NextResponse.json({ n: dist.length, percentile: null }, { headers: NO_STORE });
     return NextResponse.json(computePercentile(dist, own.pct), { headers: CACHE_HEADERS });
   } catch (err) {
     console.error("[discere/percentile]", err);

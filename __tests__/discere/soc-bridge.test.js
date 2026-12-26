@@ -218,6 +218,26 @@ describe('SociologijaClient — dohvat ispita', () => {
 })
 
 describe('SociologijaClient — predaja na ocjenjivanje', () => {
+  it('predaja ispita odbacuje raniji odgovor za vježbu, a vježba ne', async () => {
+    await mountClient()
+    const practiceLoads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('mode=practice')).length
+    const need = async (count) => {
+      fromFrame({ type: 'DISCERE_NEED_EXAM', key: EXAM_KEY, mode: 'practice' })
+      await vi.waitFor(() => expect(posted.filter(m => m.type === 'DISCERE_EXAMS')).toHaveLength(count))
+    }
+    const submit = async (attemptId, examMode) => {
+      fromFrame({ type: 'DISCERE_SUBMIT', examKey: EXAM_KEY, answers: {}, examMode, attemptId })
+      await vi.waitFor(() => expect(lastOfType('DISCERE_GRADE')?.attemptId).toBe(attemptId))
+    }
+    await need(1)
+    await submit('soc-attempt-vjezba', false)
+    await need(2)
+    expect(practiceLoads()).toBe(1)
+    await submit('soc-attempt-ispit', true)
+    await need(3)
+    expect(practiceLoads()).toBe(2)
+  })
+
   it('DISCERE_SUBMIT → POST /api/sim/soc/grade → DISCERE_GRADE', async () => {
     await mountClient()
     fromFrame({

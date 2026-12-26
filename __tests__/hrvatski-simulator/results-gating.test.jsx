@@ -131,6 +131,28 @@ describe('rezultati ispita — gating po planu (examMode)', () => {
   });
 });
 
+describe('percentil', () => {
+  const percentileCalls = () => global.fetch.mock.calls.filter(([url]) => String(url).includes('/api/discere/percentile'));
+  const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+  it.each([[true, 1], [false, 0]])('traži se tek nakon potvrđenog spremanja (spremljeno: %s)', async (ok, calls) => {
+    vi.useFakeTimers();
+    const exam = mkExam('2019_ljeto_B', 2019);
+    let confirm;
+    render(
+      <Sim exam={exam} examMode={true} practice={false} isPaid={false} userAccess={FREE_ACCESS}
+        onExit={() => {}} onDone={() => new Promise(resolve => { confirm = resolve; })} />
+    );
+    vi.advanceTimersByTime(3100);
+    answerAllAndSubmit(exam.qs.length);
+    await flush();
+    expect(percentileCalls()).toHaveLength(0);
+    confirm(ok);
+    await flush();
+    expect(percentileCalls()).toHaveLength(calls);
+  });
+});
+
 describe('paywall gate za vježbanje (FREE_LIMIT)', () => {
   it('2016_ljeto_B (besplatan ispit u cijelosti): gate se ne pojavljuje na 4. pitanju', () => {
     const exam = mkExam('2016_ljeto_B', 2016);

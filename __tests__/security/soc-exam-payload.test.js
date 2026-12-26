@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createProgressDb, officialRow } from '../discere/_progressDb'
 
 /**
  * ADR-001, Faza 2 — sociologija kroz ZAJEDNIČKE rute, sa STVARNIM podacima.
@@ -27,11 +28,13 @@ const secretStore = JSON.parse(readFileSync(path.join(ROOT, 'lib', 'data', 'soc'
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
+  createAdminClient: vi.fn(),
   getUserTier: vi.fn(),
   checkRateLimit: vi.fn(),
 }))
 
 vi.mock('@/lib/supabase/server', () => ({ createClient: mocks.createClient }))
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: mocks.createAdminClient }))
 vi.mock('@/lib/billing/subscriptions', () => ({ getUserTier: mocks.getUserTier }))
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: mocks.checkRateLimit,
@@ -46,21 +49,18 @@ vi.mock('@/lib/rate-limit', () => ({
   },
 }))
 
-function makeSupabase({ user = { id: 'u1' } } = {}) {
-  const inserts = []
-  const from = vi.fn(() => {
-    const query = {}
-    for (const method of ['select', 'eq', 'gte', 'lte', 'order', 'limit', 'in']) query[method] = vi.fn(() => query)
-    query.maybeSingle = vi.fn(async () => ({ data: null, error: null }))
-    query.insert = vi.fn((row) => {
-      inserts.push(row)
-      return Promise.resolve({ error: null })
-    })
-    query.then = (onOk, onErr) => Promise.resolve({ data: [], error: null, count: 0 }).then(onOk, onErr)
-    return query
-  })
-  return { inserts, client: { auth: { getUser: vi.fn(async () => ({ data: { user }, error: null })) }, from } }
+function makeSupabase({ user = { id: 'u1' }, rows = [] } = {}) {
+  const db = createProgressDb({ rows, rateLimits: () => rateLimitSeen })
+  mocks.createAdminClient.mockReturnValue(db.admin)
+  return {
+    inserts: db.inserts,
+    client: { auth: { getUser: vi.fn(async () => ({ data: { user }, error: null })) }, ...db.client(user?.id ?? null) },
+  }
 }
+
+/** Učenik koji je ovaj ispit već jednom predao. */
+const submitted = (user = { id: 'u1' }) =>
+  makeSupabase({ user, rows: [officialRow({ user_id: user.id, subject: SUBJECT, exam_key: PAID_EXAM })] })
 
 async function loadRoutes() {
   const registry = await import('@/lib/exam-secrets/registry')
@@ -157,6 +157,7 @@ describe('GET /api/sim/soc/exam/[examKey]', () => {
 
   it.each(['starter', 'pro'])('%s dobiva razradu za kartice i greške samo u vježbanju', async tier => {
     mocks.getUserTier.mockResolvedValue(tier)
+    mocks.createClient.mockResolvedValue(submitted().client)
     const { GET } = await loadRoutes()
     const load = async mode => (await GET(...getRequest(PAID_EXAM, mode))).json()
     const practice = await load('practice')
@@ -165,6 +166,21 @@ describe('GET /api/sim/soc/exam/[examKey]', () => {
     const exam = await load('exam')
     expect(exam.keys).toBe('none')
     expect(exam.qs.every(q => !q.sol && !q.exp)).toBe(true)
+  })
+
+  it.each(['free', 'starter', 'pro'])('%s: vježba prije prve predaje nema rješenja', async tier => {
+    mocks.getUserTier.mockResolvedValue(tier)
+    const other = officialRow({ user_id: 'u1', subject: SUBJECT, exam_key: DEMO_EXAM })
+    const foreign = officialRow({ user_id: 'u2', subject: SUBJECT, exam_key: PAID_EXAM })
+    const unverified = { user_id: 'u1', subject: SUBJECT, exam_key: PAID_EXAM, exam_mode: true, attempt_id: 'preglednik' }
+    mocks.createClient.mockResolvedValue(makeSupabase({ rows: [other, foreign, unverified] }).client)
+    const { GET } = await loadRoutes()
+    const raw = await (await GET(...getRequest(PAID_EXAM, 'practice'))).text()
+    const payload = JSON.parse(raw)
+    expect(payload.keys).toBe('none')
+    expect(!!payload.awaitingSubmission).toBe(tier !== 'free')
+    expect(raw).not.toMatch(/"(sol|exp|why|steps)"/)
+    for (const { exp } of Object.values(secretStore)) if (exp) expect(raw).not.toContain(exp)
   })
 
   it('plaćeni korisnik također predaje prije prikaza odgovora', async () => {
@@ -260,7 +276,7 @@ describe('POST /api/sim/soc/grade', () => {
 
   it('Standard provjerava samo predano pitanje bez službenog pokušaja', async () => {
     mocks.getUserTier.mockResolvedValue('starter')
-    const db = makeSupabase()
+    const db = submitted()
     mocks.createClient.mockResolvedValue(db.client)
     const { POST } = await loadRoutes()
     const [id, value] = Object.entries(perfectAnswers())[0]
@@ -272,6 +288,32 @@ describe('POST /api/sim/soc/grade', () => {
     expect(Object.keys(body.details)).toEqual([id])
     expect(Object.keys(body.scores)).toEqual([id])
     expect(db.inserts).toHaveLength(0)
+  })
+
+  it('prije predaje pojedinačna provjera kaže samo točno ili netočno, i to jednom', async () => {
+    mocks.getUserTier.mockResolvedValue('pro')
+    const { POST } = await loadRoutes()
+    const [id, value] = Object.entries(perfectAnswers())[0]
+    const check = answer => {
+      rateLimitSeen.delete('u1|sim-preview:soc')
+      return POST(...postRequest({ examKey: PAID_EXAM, answers: { [id]: answer }, examMode: false, checkOnly: true, attemptId: 'soc-check-0001' }))
+    }
+    const body = await (await check(value)).json()
+    expect(body.scores).toEqual({ [id]: true })
+    expect(body.awaitingSubmission).toBe(true)
+    expect(body).not.toHaveProperty('officialAnswers')
+    expect(body).not.toHaveProperty('details')
+    expect((await check('X')).status).toBe(429)
+  })
+
+  it('kratki odgovori i eseji nakon predaje imaju službeni odgovor', async () => {
+    const { POST } = await loadRoutes()
+    const body = await (await POST(...postRequest({ examKey: PAID_EXAM, answers: {}, examMode: true, attemptId: 'soc-attempt-0007' }))).json()
+    const manual = publicExam.qs.filter(q => q.type === 'sa' || q.type === 'es')
+    for (const q of manual) {
+      expect(body.scores[q.id]).toBeNull()
+      expect(body.officialAnswers[q.id]).toBe(secretStore[q.id].sol.ans ?? secretStore[q.id].sol.ex)
+    }
   })
 
   it('plaćeni tier uz scores dobiva i topicBreakdown', async () => {
