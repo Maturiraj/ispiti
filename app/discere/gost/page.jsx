@@ -1,3 +1,4 @@
+import 'server-only'
 import { catalog, latestSummer, subjects } from '@/lib/exam-secrets/summer'
 import { createClient } from '@/lib/supabase/server'
 import { getDiscereSubject } from '@/lib/discere/subject-registry'
