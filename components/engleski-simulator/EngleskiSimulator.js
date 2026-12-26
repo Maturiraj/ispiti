@@ -347,16 +347,25 @@ function readExamDraft(draftKey) {
       deadline: Number.isFinite(parsed.deadline) ? parsed.deadline : null,
       blockIdx: Number.isInteger(parsed.blockIdx) && parsed.blockIdx > 0 ? parsed.blockIdx : 0,
       // Ista predaja nakon osvježavanja mora nositi isti otisak.
-      attemptId: typeof parsed.attemptId === 'string' ? parsed.attemptId : null,
+      attempt: typeof parsed.attempt?.id === 'string' ? parsed.attempt : null,
     }
   } catch { return null }
 }
 
-function rememberAttempt(draftKey, attemptId) {
+/**
+ * Otisak predaje za ove odgovore. Isti odgovori zadržavaju otisak i nakon
+ * osvježavanja ili nastavka; promijenjeni odgovori su nova predaja.
+ */
+function attemptFor(previous, answers) {
+  const key = JSON.stringify(answers || {})
+  return previous?.id && previous.answers === key ? previous : { id: newAttemptId(), answers: key }
+}
+
+function rememberAttempt(draftKey, attempt) {
   if (!draftKey) return
   try {
     const saved = JSON.parse(localStorage.getItem(draftKey) || 'null') || { at: Date.now() }
-    localStorage.setItem(draftKey, JSON.stringify({ ...saved, attemptId }))
+    localStorage.setItem(draftKey, JSON.stringify({ ...saved, attempt }))
   } catch {}
 }
 
@@ -421,7 +430,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   ))
   // Predaja na poslužiteljsko ocjenjivanje: 'submitting' drži gumb zauzetim,
   // 'submitError' zadržava odgovore i nudi ponovni pokušaj (nakon isteka timera
-  // druge šanse nema), a 'attemptIdRef' čini ponovni pokušaj idempotentnim —
+  // druge šanse nema), a 'attemptRef' čini ponovni pokušaj idempotentnim —
   // isti id ne troši budžet od 5 ocijenjenih predaja po ispitu u 24 h.
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
@@ -433,7 +442,9 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // prikaz o tome ne ovisi (gumb i poruka čitaju samo 'retryIn'), a okidanje se
   // događa u callbacku odbrojavanja — ne u tijelu efekta.
   const autoRetryRef = useRef(false)
-  const attemptIdRef = useRef(draft?.attemptId ?? null)
+  // Čita se i pri nastavku sa snapshotom, koji otisak ne nosi.
+  const [savedAttempt] = useState(() => readExamDraft(draftKey)?.attempt ?? null)
+  const attemptRef = useRef(savedAttempt)
   const finishRef = useRef(null)
 
   // Simulacija ide blok po blok prema NCVVO strukturi razine (viša 70/75/35,
@@ -568,7 +579,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (!draftKey) return
     if (!Object.keys(answers).length && !Object.keys(qTimes).length && !deadline) return
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx, attemptId: attemptIdRef.current }))
+      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx, attempt: attemptRef.current }))
     } catch {}
   }, [draftKey, answers, qTimes, deadline, bIdx])
 
@@ -706,7 +717,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   /** Rezultat slaže zajednički modul — isti zapis daje i automatska predaja
    * istekle sesije u roditelju (lib/engleski-simulator/examResult.js). */
   function buildResult(server) {
-    return buildExamResult(exam, answers, qTimes, examMode, server, attemptIdRef.current)
+    return buildExamResult(exam, answers, qTimes, examMode, server, attemptRef.current?.id ?? null)
   }
 
   // Predaja je kraj sesije — snapshot i nacrt više nemaju što nastaviti. Briše
@@ -727,8 +738,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (submitting) return
     if (!gradedOnServer) { endSession(); onDone(buildResult(null)); return }
 
-    if (!attemptIdRef.current) attemptIdRef.current = newAttemptId()
-    rememberAttempt(draftKey, attemptIdRef.current)
+    attemptRef.current = attemptFor(attemptRef.current, answers)
+    rememberAttempt(draftKey, attemptRef.current)
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -737,7 +748,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
         answers,
         qTimes,
         examMode,
-        attemptId: attemptIdRef.current,
+        attemptId: attemptRef.current.id,
       })
       setSubmitting(false)
       setRetryIn(0)
@@ -1297,8 +1308,9 @@ function ExamSession({ user, isPro, isPaid }) {
     if (autoSubmitRef.current) return
     autoSubmitRef.current = true
     const draftKey = examDraftKey(ex.key, true)
-    const id = attemptId || readExamDraft(draftKey)?.attemptId || newAttemptId()
-    rememberAttempt(draftKey, id)
+    const attempt = attemptFor(readExamDraft(draftKey)?.attempt, snap.answers)
+    const id = attemptId || attempt.id
+    if (!attemptId) rememberAttempt(draftKey, attempt)
     try {
       const server = await submitGrade({
         examKey: ex.key,
