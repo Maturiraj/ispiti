@@ -225,14 +225,10 @@ describe('soc — paritet s ocjenjivanjem iz HTML-a', () => {
   })
 
   it('pitanja bez ključa daju null i u modulu i u engineu', () => {
-    // Tri `mc` pitanja u 2018_jesen nemaju `sol` u izvoru. Popis je namjerno
-    // doslovan: čim ih se popravi (ili ih se pojavi više), ovaj test traži da se
-    // odluka ponovi svjesno.
-    const { merged } = loadExam('2018_jesen')
-    const keyless = merged.filter((q) => !q.sol).map((q) => q.id)
-    expect(keyless).toEqual(['33_1', '34_1', '35_1'])
-
-    for (const q of merged.filter((x) => !x.sol)) {
+    // Da svako zatvoreno pitanje ima ključ, čuva test modula sadrzaj.
+    // Free korisnik u ispitnom modu ipak dobiva sva pitanja bez ključa.
+    const merged = loadExam('2018_jesen').merged.map(({ sol: _sol, ...q }) => q)
+    for (const q of merged) {
       expect(chk(q, 'A')).toBeNull()
       // Engine više NE puca. Bez ovog čuvara free korisnik — koji sva pitanja
       // dobiva bez ključa — ne bi mogao ni otvoriti ispit, a kamoli ga predati.
