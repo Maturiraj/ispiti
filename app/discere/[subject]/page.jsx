@@ -5,8 +5,7 @@ import { readSubjectIndex } from '@/lib/discere/subject-index'
 // Reuses the same client-side plan gate as the Hrvatski simulator route —
 // real isPaid tier enforcement (see agents/bugs.md), not the older
 // per-subject logic feat/all-subjects shipped before that fix landed.
-// allowFree ovisi o subject.freeExam: dok nijedan kanonski predmet nije
-// active i freeExam:true, gate ostaje paid-only (fail-closed).
+// Uz freeExam:true dovoljna je prijava; objašnjenja zaključava poslužitelj.
 import PlanGate from '@/app/discere/hrvatski/simulator/PlanGate'
 
 export default async function CanonicalDiscereSubjectPage({ params }) {

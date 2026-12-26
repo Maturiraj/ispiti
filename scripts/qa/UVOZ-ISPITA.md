@@ -16,6 +16,9 @@ node scripts/qa/uvezi-ispit.mjs ../ispitna-baza/FIZ --javno . --tajno ../ispitna
 | Popis ispita | `content/discere/<predmet>/index.json` |
 | Rješenja | `<tajno>/<predmet>/<ključ>.json`, aplikacija ih čita iz mape `ISPITNA_BAZA_TAJNO` |
 
+Izvor je samo zapis u `ispitna-baza`. Ni javni ni tajni dio ne spremaju se u javne repozitorije, nego
+se uvoze pri svakom sastavljanju aplikacije. Umjesto mape predmeta može se zadati cijela baza.
+
 Rješenja se ne zapisuju u git repozitorij, osim u `ispitna-baza` ili zanemarenu mapu. Bez tajnog
 dijela ruta ispit ne otvara: „Ovaj ispit još nije objavljen.”
 
@@ -32,7 +35,8 @@ Jedna datoteka `.jsonl` je jedan ispit. Prvi redak opisuje ispit, a svaki sljede
 
 **Ispit:** `zapis: "ispit"`, `shema`, `ispit`, `predmet`, `razina` (`A`, `B` ili `null`), `godina`, `rok`
 (`I`, `II`, `zimski`), `trajanjeMin`, `bodova`, `oznake`, `verzija`, `izvor` (`url`, `knjizica`,
-`knjizicaSha256`, `kljuc`, `kljucSha256`, `dohvaceno`), po potrebi `dijelovi` (`naziv`, `minuta`, `oznake`).
+`knjizicaSha256`, `kljuc`, `kljucSha256`, `dohvaceno`), po potrebi `dijelovi` (`naziv`, `minuta`, `oznake`)
+i `knjizicaFormula` (popis stranica: `datoteka`, `sha256`).
 
 **Zadatak:** `zapis: "zadatak"`, `oznaka`, `vrsta`, `pitanje`, `bodovi`, `tema`, `stranica`,
 `kljucStranica`, `stanje`; po potrebi `ishodi`, `objasnjenje`, `skupina`, `prilozi`, `polazniTekst`,
@@ -48,6 +52,7 @@ Jedna datoteka `.jsonl` je jedan ispit. Prvi redak opisuje ispit, a svaki sljede
 | `tocno_netocno` | `tvrdnje`, `odgovor: {"1": true}` | automatski, po tvrdnji |
 | `kratki` | `odgovor: {prihvaca, tolerancija, jedinica}` | automatski |
 | `produzeni`, `esej` | `kriteriji: [{tekst, bodovi}]`, `uzorak`, `crtez` | samoprocjena prema kriterijima |
+| `produzeni`, računski | i `rezultat: {prihvaca, tolerancija, jedinica}` | rezultat se prepoznaje i predlaže zadnji kriterij, bodove procjenjuje učenik |
 | `skupina`, `slusanje` | nadređeni zapis; zadaci ga navode u polju `skupina` | zbroj zadataka |
 
 Formula i indeks pišu se u LaTeX-u između znakova `$`, a znak dolara kao `\$`. Običan broj ne treba

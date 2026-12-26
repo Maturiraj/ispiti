@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { validateExam } from '../../lib/discere/exam-schema.js'
+import { joinCalculation, matchesResult } from '../../lib/discere/calculation-answer.js'
 import { scoreQuestion } from '../../lib/discere/scoring.js'
 import { sastaviIspit, uvezi, UvozError } from '../../scripts/qa/uvezi-ispit.mjs'
 
@@ -28,7 +29,7 @@ function uzorak() {
     zadatak('5', 'dopuna', { praznine: dvije, ponudaRijeci: ['kiša', 'snijeg'], odgovor: { 1: ['kiša'], 2: ['snijeg'] } }),
     zadatak('6', 'tocno_netocno', { tvrdnje: dvije, odgovor: { 1: true, 2: false } }),
     zadatak('7', 'kratki', { odgovor: { prihvaca: ['1,5'], tolerancija: '0,1', jedinica: 'm/s' }, prilozi: [{ vrsta: 'karta', datoteka: 'p/karta-odgovor.png', sha256: sha(slika), alt: 'Izmišljena karta', nositelj: 'Uzorak' }] }),
-    zadatak('8', 'produzeni', { bodovi: 3, kriteriji: [{ tekst: 'TAJNO-kriterij', bodovi: 1 }, { tekst: '$v=\\frac{s}{t}$', bodovi: 2 }] }),
+    zadatak('8', 'produzeni', { bodovi: 3, kriteriji: [{ tekst: 'TAJNO-kriterij', bodovi: 1 }, { tekst: '$v=\\frac{s}{t}$', bodovi: 2 }], rezultat: { prihvaca: ['1,8e8'], tolerancija: '5e6', jedinica: 'm/s' } }),
     { ...zadatak('S', 'slusanje', { jezik: 'hr', prilozi: [{ vrsta: 'snimka', datoteka: 'p/snimka.mp3', sha256: sha(zvuk), nositelj: 'Uzorak' }], slusanje: { naslov: 'Snimka', trajanjeSek: 30, slusanja: 2, prijepis: ['TAJNO-prijepis'] } }), bodovi: undefined, kljucStranica: undefined },
     zadatak('9', 'esej', { skupina: 'S', bodovi: 5, kriteriji: [{ tekst: 'Sadržaj', bodovi: 5 }], uzorak: 'TAJNO-uzorak' }),
   ].map(zapis => JSON.parse(JSON.stringify(zapis)))
@@ -67,6 +68,8 @@ describe('uvoz ispita iz ispitne baze', () => {
     expect(ocijeni(4, { 1: 'kiša', 2: 'snijeg' })).toBe(1)
     expect(ocijeni(6, '1,55 m/s')).toBe(1)
     expect(ocijeni(6, '2 m/s')).toBe(0)
+    const racun = rezultat => matchesResult(joinCalculation({ work: 'v = s/t', result: rezultat }), tajni[8].answer)
+    expect(['1,8·10^8 m/s', '1.8 x 10⁸', '180000000', '1,8', ''].map(racun)).toEqual([true, true, true, false, null])
   })
 
   it.each([
@@ -78,6 +81,7 @@ describe('uvoz ispita iz ispitne baze', () => {
     ['zbroj kriterija', (_, daj) => { daj('8').kriteriji.pop() }, /8: kriteriji daju 1, a zadatak nosi 3/],
     ['zbroj ispita', z => { z[0].bodova = 18 }, /navodi 18, a zbroj zadataka je 17/],
     ['potvrdu', (_, daj) => { daj('6').stanje = 'prijedlog' }, /6: stanje je „prijedlog”/],
+    ['valjan brojčani rezultat', (_, daj) => { daj('8').rezultat.prihvaca = ['oko osam'] }, /8\.answer\.result/],
     ['odluku o spornom ključu', (_, daj) => { daj('6').sporno = 'dva odgovora' }, /6: sporan zadatak/],
     ['sliku', (_, daj) => { daj('7').prilozi[0].datoteka = 'p/nema.png' }, /7: prilog p\/nema\.png ne postoji/],
     ['ispravan otisak slike', (_, daj) => { daj('7').prilozi[0].sha256 = 'z' }, /7: sha256/],

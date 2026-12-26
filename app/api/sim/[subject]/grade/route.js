@@ -469,9 +469,9 @@ function buildBiologyBody(result, paid, version, attemptId, secrets, subject) {
     ...version,
     attemptId,
     serverSaved: true,
-    // Ključ i objašnjenje idu plaćenom paketu, i to tek uz spremljenu predaju.
+    // Službeni odgovori su besplatni uz spremljenu predaju, a objašnjenja u plaćenom paketu.
     // Biologija je još u provjeri pa ih ne dobiva nitko.
-    review: { manual, ...(paid && subject !== 'bio' ? { official: canonicalOfficialReview(result.scores, secrets) } : {}) },
+    review: { manual, ...(subject !== 'bio' ? { official: canonicalOfficialReview(result.scores, secrets, paid), explanationsLocked: !paid } : {}) },
     summary: {
       earnedPoints: earned_points,
       maxPoints: max_points,

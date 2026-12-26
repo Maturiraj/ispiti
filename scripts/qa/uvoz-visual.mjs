@@ -30,7 +30,7 @@ const provjeri = (uvjet, poruka) => { console.log(`${uvjet ? 'U redu' : 'PAD   '
 for (const width of [390, 1280]) {
   mockState.reset()
   const context = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2 })
-  const raw = JSON.stringify(makeSession('standard'))
+  const raw = JSON.stringify(makeSession(opcija('--paket', 'free')))
   const cookie = `sb-${new URL(MOCK_URL).hostname.split('.')[0]}-auth-token`
   await context.addInitScript(([name, value]) => { try { localStorage.setItem(name, value) } catch {} }, [cookie, raw])
   await context.addCookies([{ name: cookie, value: encodeURIComponent(raw), url: BASE }])
@@ -59,13 +59,24 @@ for (const width of [390, 1280]) {
     const zadatak = page.locator(`[data-question-id="${question.id}"]`).first()
     await zadatak.waitFor()
     if (question.type === 'mc') await zadatak.locator('input[type=radio]').nth(question.options.findIndex(option => option.id === tajni[question.id].answer.correct[0])).check()
-    else if (question.type === 'essay') await zadatak.locator('textarea').fill('Probni postupak')
+    else if (question.type === 'essay') {
+      await zadatak.locator('textarea').fill('Probni postupak')
+      if (question.responseMode === 'calculation') await zadatak.getByLabel('Odgovor').fill(tajni[question.id].answer.result.accepted[0])
+    }
     await page.evaluate(() => Promise.all([...document.images].map(image => { image.loading = 'eager'; return image.decode().catch(() => {}) })))
     const stanje = await page.evaluate(() => ({ sirina: document.documentElement.scrollWidth - window.innerWidth, slike: [...document.images].filter(image => !image.naturalWidth).length }))
     if (stanje.sirina > 0 || stanje.slike) preljev.push(`${question.id} (${stanje.sirina} px, slika ${stanje.slike})`)
     await snimi(`zadatak-${String(index + 1).padStart(2, '0')}`)
   }
   provjeri(!preljev.length, `${width} px: zadaci stanu u širinu i sve slike su učitane ${preljev.join(', ')}`)
+
+  const formule = page.getByRole('button', { name: 'Knjižica formula' })
+  if (await formule.count()) {
+    await formule.click()
+    await page.waitForFunction(() => [...document.querySelectorAll('dialog img')].slice(0, 1).every(image => image.naturalWidth))
+    await page.screenshot({ path: path.join(out, `${id}-${width}-formule.png`) })
+    await page.getByRole('button', { name: 'Zatvori' }).click()
+  }
 
   await page.reload({ waitUntil: 'networkidle' })
   await page.getByRole('button', { name: /otvori/i }).first().click()
@@ -86,7 +97,9 @@ for (const width of [390, 1280]) {
   await redci.first().click()
   await redci.last().click()
   if (qs.at(-1).type === 'essay') {
-    const bodovi = tajni[qs.at(-1).id].answer.rubric[0].points
+    // Prepoznati rezultati već nose zadnji kriterij; ovdje se dodaje još prvi kriterij zadnjeg zadatka.
+    const bodovi = tajni[qs.at(-1).id].answer.rubric[0].points + qs.filter(question => question.responseMode === 'calculation')
+      .reduce((sum, question) => sum + tajni[question.id].answer.rubric.at(-1).points, 0)
     await page.locator('details').last().getByRole('checkbox').first().check()
     const zbroj = await page.getByText(/^Uz tvoju procjenu/).textContent()
     provjeri(zbroj.includes(` ${rezultat.summary.earnedPoints + bodovi} od ${rezultat.summary.maxPoints} `), `${width} px: samoprocjena se zbraja s automatskim bodovima`)

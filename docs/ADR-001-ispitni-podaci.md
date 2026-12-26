@@ -248,10 +248,11 @@ Svi predmeti s `runtime: 'canonical'` koriste put koji je prva imala biologija:
 
 - ispit ni na jednom paketu i ni u jednom načinu ne nosi ključ;
 - predaju ocjenjuje i sprema poslužitelj, uz potvrđenu reviziju sadržaja;
-- nakon spremljene predaje plaćeni paket dobiva `review.official`: službeni odgovor i objašnjenje po
-  zadatku, kroz zatvoren popis polja. Biologija ga do objave ne dobiva;
-- tajni dio uvezenih predmeta je u privatnom repozitoriju, a čita se iz mape `ISPITNA_BAZA_TAJNO`.
-  Bez njega se ispit ne otvara. Postupak je u [UVOZ-ISPITA.md](../scripts/qa/UVOZ-ISPITA.md).
+- ispit, ocjena i službeni odgovori nakon spremljene predaje besplatni su uz račun (`freeExam`), a
+  objašnjenja dobiva samo plaćeni paket. `review.official` ide kroz zatvoren popis polja. Biologija ga
+  do objave ne dobiva;
+- oba dijela uvezenih ispita ostaju u privatnom repozitoriju `ispitna-baza` i dodaju se pri
+  sastavljanju. Rješenja se čitaju iz mape `ISPITNA_BAZA_TAJNO`; bez njih se ispit ne otvara. Postupak je u [UVOZ-ISPITA.md](../scripts/qa/UVOZ-ISPITA.md).
 
 ### 6. Baseline uz svaki novi predmet
 

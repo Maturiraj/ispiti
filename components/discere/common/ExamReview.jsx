@@ -66,6 +66,7 @@ function ReviewedQuestion({ question, number, responses, notebook, notebookScope
             <h3>{label} · {manual ? 'Čeka ručnu procjenu' : score === true ? 'Točno' : score === false ? 'Nije potpuno točno' : 'Bez automatske procjene'}</h3>
             {manual && <>
               <p className={styles.pending}>Najviše {manual.points ?? leaf.points} bodova.</p>
+              {typeof manual.resultCorrect === 'boolean' && <p>{manual.resultCorrect ? 'Konačni rezultat je točan.' : 'Konačni rezultat nije prepoznat kao točan. Usporedi ga sa službenim.'}</p>}
               {Array.isArray(manual.rubric) && manual.rubric.length > 0
                 && <Criteria rubric={manual.rubric} met={selfCheck[leaf.id] ?? []} onToggle={item => onSelfCheck(leaf.id, item)} />}
               {typeof manual.modelAnswer === 'string' && <p className={styles.text}><RichText text={manual.modelAnswer} /></p>}
@@ -93,7 +94,9 @@ function ReviewedQuestion({ question, number, responses, notebook, notebookScope
 }
 
 export default function ExamReview({ exam, responses, notebooks = {}, notebookScope, grading }) {
-  const [selfCheck, setSelfCheck] = useState({})
+  // Prepoznat konačni rezultat unaprijed označi zadnji kriterij; učenik ga može poništiti.
+  const [selfCheck, setSelfCheck] = useState(() => Object.fromEntries(Object.entries(grading?.manualReview ?? {})
+    .filter(([, manual]) => manual.resultCorrect && manual.rubric?.length).map(([id, manual]) => [id, [manual.rubric.length - 1]])))
   const toggle = (id, item) => setSelfCheck(previous => {
     const met = previous[id] ?? []
     return { ...previous, [id]: met.includes(item) ? met.filter(entry => entry !== item) : [...met, item] }
@@ -103,6 +106,7 @@ export default function ExamReview({ exam, responses, notebooks = {}, notebookSc
   return <section className={styles.review} aria-label="Pregled predanih odgovora">
     <h2>Pregled odgovora</h2>
     <p className={styles.intro}>{grading ? 'Otvori zadatak za ishod predaje i kriterije ručne procjene.' : 'Otvori zadatak i usporedi predani odgovor s ključem. Ovaj pregled ne mijenja rezultat.'}</p>
+    {grading?.explanationsLocked && <p className={styles.intro}>Objašnjenja uz zadatke dio su plaćenog paketa. <a href="/pro?from=discere">Pogledaj pakete</a></p>}
     {estimate > 0 && <p className={styles.pending} role="status">Uz tvoju procjenu: {Math.round((grading.earnedPoints + estimate) * 100) / 100} od {grading.maxPoints} bodova. Spremljeni rezultat ostaje isti.</p>}
     {exam.questions.map((question, index) => <ReviewedQuestion key={question.id} question={question} number={/^\d+$/.test(question.id) ? question.id : index+1} responses={responses} notebook={notebooks[question.id]} notebookScope={notebookScope} grading={grading} selfCheck={selfCheck} onSelfCheck={toggle} />)}
   </section>

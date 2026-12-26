@@ -1,6 +1,6 @@
 // Uvoz ispita iz privatne ispitne baze u zajednički kostur (scripts/qa/UVOZ-ISPITA.md).
 //
-//   node scripts/qa/uvezi-ispit.mjs <ispit.jsonl | mapa predmeta> --javno <mapa> --tajno <mapa>
+//   node scripts/qa/uvezi-ispit.mjs <ispit.jsonl | mapa predmeta | ispitna-baza> --javno <mapa> --tajno <mapa>
 //   node scripts/qa/uvezi-ispit.mjs <ispit.jsonl | mapa predmeta> --provjeri
 //
 // Javni dio: content/<predmet>/exams/<ključ>.json, slike u public/sim/<predmet>/<ključ>/
@@ -35,13 +35,13 @@ const SKUPINE = new Set(['skupina', 'slusanje'])
 const ZVUK = new Set(['.mp3', '.m4a', '.ogg'])
 const SLIKE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg'])
 
-const POLJA_ISPITA = ['zapis', 'shema', 'ispit', 'predmet', 'razina', 'godina', 'rok', 'trajanjeMin', 'bodova', 'oznake', 'izvor', 'dijelovi', 'verzija']
+const POLJA_ISPITA = ['zapis', 'shema', 'ispit', 'predmet', 'razina', 'godina', 'rok', 'trajanjeMin', 'bodova', 'oznake', 'izvor', 'dijelovi', 'knjizicaFormula', 'verzija']
 const POLJA_ZADATKA = ['zapis', 'oznaka', 'vrsta', 'pitanje', 'bodovi', 'tema', 'ishodi', 'stranica', 'kljucStranica', 'objasnjenje',
   'skupina', 'prilozi', 'polazniTekst', 'izvorTeksta', 'kod', 'tablica', 'tekstNakonPriloga', 'jezik', 'stanje', 'sporno']
 const POLJA_VRSTE = {
   izbor: ['ponudeno', 'odgovor'], visestruki_izbor: ['ponudeno', 'odgovor', 'bodovanje'], povezivanje: ['lijevo', 'desno', 'odgovor'],
   redoslijed: ['stavke', 'odgovor'], dopuna: ['praznine', 'ponudaRijeci', 'odgovor'], tocno_netocno: ['tvrdnje', 'odgovor'],
-  kratki: ['odgovor'], produzeni: ['kriteriji', 'uzorak', 'crtez'], esej: ['kriteriji', 'uzorak', 'crtez'],
+  kratki: ['odgovor'], produzeni: ['kriteriji', 'uzorak', 'crtez', 'rezultat'], esej: ['kriteriji', 'uzorak', 'crtez'],
   skupina: [], slusanje: ['slusanje'],
 }
 
@@ -93,6 +93,11 @@ function provjeriIspit(ispit, zadatci, greska) {
   for (const oznaka of new Set(oznake.filter((entry, index) => oznake.indexOf(entry) !== index))) greska(oznaka, 'oznaka se ponavlja')
 }
 
+const brojcano = ({ tolerancija, jedinica }) => ({
+  ...(tolerancija !== undefined ? { absoluteTolerance: String(tolerancija) } : {}),
+  ...(jedinica ? { unit: { label: jedinica, aliases: [jedinica], required: false } } : {}),
+})
+
 /** Odgovor i ponuđeno u obliku kostura; svaka vrsta zadatka na jednom mjestu. */
 function sadrzajVrste(zadatak, greska, slikaOpcije) {
   const { vrsta, odgovor } = zadatak
@@ -120,18 +125,15 @@ function sadrzajVrste(zadatak, greska, slikaOpcije) {
     case 'kratki': {
       if (!objekt(odgovor) || !popis(odgovor.prihvaca) || !odgovor.prihvaca.every(tekst)) return javi('nedostaje odgovor.prihvaca')
       const numeric = odgovor.tolerancija !== undefined || odgovor.jedinica !== undefined
-      return { answer: { ...answer, kind: 'text', accepted: odgovor.prihvaca, ...(numeric ? { numeric: {
-        ...(odgovor.tolerancija !== undefined ? { absoluteTolerance: String(odgovor.tolerancija) } : {}),
-        ...(odgovor.jedinica ? { unit: { label: odgovor.jedinica, aliases: [odgovor.jedinica], required: false } } : {}),
-      } } : {}) } }
+      return { answer: { ...answer, kind: 'text', accepted: odgovor.prihvaca, ...(numeric ? { numeric: brojcano(odgovor) } : {}) } }
     }
     default: {
       if (!popis(zadatak.kriteriji) || zadatak.kriteriji.some(item => !tekst(item?.tekst) || !(item.bodovi >= 0))) return javi('nedostaju kriteriji s bodovima')
       const zbroj = zadatak.kriteriji.reduce((sum, item) => sum + item.bodovi, 0)
       if (Math.abs(zbroj - zadatak.bodovi) > 1e-9) javi(`kriteriji daju ${zbroj}, a zadatak nosi ${zadatak.bodovi} bodova`)
       return {
-        ...(zadatak.crtez ? { responseMode: 'drawing' } : {}),
-        answer: { ...answer, kind: 'rubric', rubric: zadatak.kriteriji.map((item, index) => ({ id: String(index + 1), text: item.tekst, points: item.bodovi })) },
+        ...(zadatak.rezultat ? { responseMode: 'calculation' } : zadatak.crtez ? { responseMode: 'drawing' } : {}),
+        answer: { ...answer, ...(zadatak.rezultat ? { result: { accepted: zadatak.rezultat.prihvaca, numeric: brojcano(zadatak.rezultat) } } : {}), kind: 'rubric', rubric: zadatak.kriteriji.map((item, index) => ({ id: String(index + 1), text: item.tekst, points: item.bodovi })) },
       }
     }
   }
@@ -254,6 +256,8 @@ export function sastaviIspit(zapisi, procitajPrilog) {
     if (blocks.reduce((sum, block) => sum + block.minutes, 0) !== ispit.trajanjeMin) greska('ispit', 'trajanje dijelova nije jednako trajanju ispita')
   }
 
+  const formulaPages = (ispit.knjizicaFormula || []).map((item, index) => ({ src: prilog('knjižica formula', item, SLIKE), alt: item.alt || `Knjižica formula, ${index + 1}. stranica` }))
+
   const naziv = ispit.razina ? `razina ${ispit.razina}, ${rok}` : rok
   const exam = {
     meta: {
@@ -261,6 +265,7 @@ export function sastaviIspit(zapisi, procitajPrilog) {
       label: `${naziv[0].toLocaleUpperCase('hr')}${naziv.slice(1)} ${ispit.godina}.`,
       durationSec: ispit.trajanjeMin * 60, questionCount: questions.length, maxPoints: ispit.bodova,
       ...(blocks ? { blocks } : {}),
+      ...(formulaPages.length ? { formulaPages } : {}),
       source: { provider: 'NCVVO', examUrl: ispit.izvor.url, retrievedAt: ispit.izvor.dohvaceno },
       qa: { status: 'verified', notes: [] },
     },
@@ -329,9 +334,11 @@ export function osvjeziPopis(javno, subject, key, stavka) {
 
 /** Uvezi jedan ispit ili sve rokove iz mape predmeta. Neispravan ispit ne zaustavlja ostale. */
 export function uvezi(put, { javno, tajno, samoProvjera = false }) {
-  const datoteke = statSync(put).isDirectory()
-    ? readdirSync(put).filter(naziv => naziv.endsWith('.jsonl')).sort().map(naziv => path.join(put, naziv))
-    : [put]
+  const jsonl = mapa => readdirSync(mapa).filter(naziv => naziv.endsWith('.jsonl')).sort().map(naziv => path.join(mapa, naziv))
+  // Mapa predmeta, ili korijen ispitne baze s mapom za svaki predmet.
+  const datoteke = !statSync(put).isDirectory() ? [put]
+    : [put, ...Object.keys(PREDMETI).flatMap(predmet => ['', '-A', '-B'].map(razina => path.join(put, predmet + razina)))]
+      .filter(mapa => existsSync(mapa)).flatMap(jsonl)
   if (!datoteke.length) throw new Error(`U mapi ${put} nema nijedne datoteke .jsonl`)
   return datoteke.map(datoteka => {
     const mapa = path.dirname(path.resolve(datoteka))

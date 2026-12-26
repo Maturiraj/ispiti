@@ -1,9 +1,26 @@
 'use client'
 import React from 'react'
+import { joinCalculation, splitCalculation } from '@/lib/discere/calculation-answer'
 import ReadingWorkbench from '@/components/learning/tools/ReadingWorkbench'
+
+const FIELD = {width:'100%', boxSizing:'border-box', padding:'12px', borderRadius:10, border:'1px solid var(--bdr)', background:'var(--s2)', color:'var(--text)', fontFamily:'inherit', fontSize:16}
+
+function CalculationAnswer({ value, onChange, disabled }) {
+  const parts = splitCalculation(value)
+  const label = {display:'grid', gap:6, fontSize:14, fontWeight:600, marginTop:12}
+  return <>
+    <label style={label}>Postupak
+      <textarea value={parts.work} onChange={event => onChange(joinCalculation({ ...parts, work: event.target.value }))} disabled={disabled} rows={6} style={{...FIELD, resize:'vertical', lineHeight:1.7}} />
+    </label>
+    <label style={label}>Odgovor
+      <input type="text" value={parts.result} onChange={event => onChange(joinCalculation({ ...parts, result: event.target.value }))} disabled={disabled} autoComplete="off" placeholder="Broj i mjerna jedinica" style={FIELD} />
+    </label>
+  </>
+}
 
 export default function EssayQuestion({ question, value, onChange, disabled = false, notebook, onNotebookChange, notebookScope }) {
   const rubric = question?.answer?.rubricDetails
+  if (question?.responseMode === 'calculation') return <CalculationAnswer value={value} onChange={onChange} disabled={disabled} />
   const words = typeof value === 'string' && value.trim() ? value.trim().split(/\s+/).length : 0
   return <>
     {question?.guidance?.length > 0 && <ul style={{fontSize:15,lineHeight:1.7,paddingLeft:22}}>{question.guidance.map(item=><li key={item}>{item}</li>)}</ul>}

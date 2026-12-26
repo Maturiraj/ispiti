@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import QuestionRenderer from './QuestionRenderer'
 import ExamReview from './ExamReview'
+import { Figure } from './Stimulus'
 import AssessmentDialog from './AssessmentDialog'
 import { LockedResultsBlock } from '@/components/discere/paywall'
 import { buildResult, scoreExam } from '@/lib/discere/scoring'
@@ -38,6 +39,7 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
   const localPlaybackRef=useRef({})
   const [mediaStatus,setMediaStatus]=useState({})
   const [confirming, setConfirming] = useState(false)
+  const [showFormulas, setShowFormulas] = useState(false)
   const [localResult, setResult] = useState(null)
   const [localRemaining, setRemaining] = useState(Math.max(0, exam?.meta?.durationSec || 0))
   const startedAtRef = useRef(new Date().toISOString())
@@ -175,6 +177,7 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
 
         <div style={{display:'flex', justifyContent:'space-between', gap:12, alignItems:'center', marginBottom:12, color:'var(--muted)', fontSize:12}}>
           <span>Neodgovoreno: {unansweredCount}</span>
+          {exam.meta.formulaPages?.length > 0 && <button type="button" onClick={() => setShowFormulas(true)} style={{marginLeft:'auto', border:'1px solid var(--bdr)', background:'transparent', color:'var(--text)', borderRadius:9, padding:'7px 10px', cursor:'pointer'}}>Knjižica formula</button>}
           <button type="button" onClick={toggleFlag} aria-label={isFlagged ? 'Ukloni oznaku pitanja' : 'Označi pitanje'} style={{border:'1px solid var(--bdr)', background:isFlagged ? 'var(--s2)' : 'transparent', color:'var(--text)', borderRadius:9, padding:'7px 10px', cursor:'pointer'}}>
             {isFlagged ? '★ Označeno' : '☆ Označi'}
           </button>
@@ -213,6 +216,12 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
         </div>}
       </div>
 
+      {showFormulas && <AssessmentDialog label="Knjižica formula" onCancel={() => setShowFormulas(false)}>
+        <div style={{position:'sticky', top:0, display:'flex', justifyContent:'flex-end', paddingBottom:8}}>
+          <button data-dialog-cancel type="button" onClick={() => setShowFormulas(false)} style={{minHeight:44, padding:'8px 16px', borderRadius:9, border:0, background:'var(--accent, var(--blue))', color:'var(--on-accent, #fff)', fontWeight:700}}>Zatvori</button>
+        </div>
+        {exam.meta.formulaPages.map(page => <Figure key={page.src} asset={page} />)}
+      </AssessmentDialog>}
       {confirming && block && block.index < block.count - 1 && (
         <AssessmentDialog label="Završetak dijela" onCancel={() => setConfirming(false)}>
             <h2 style={{marginTop:0}}>Želiš li završiti ovaj dio?</h2>

@@ -84,15 +84,21 @@ describe('rute za uvezeni ispit', () => {
     expect(text).not.toMatch(/"(answer|explanation|rubric)"/)
   })
 
-  it('ne otvara ispit bez tajnog dijela ni besplatnom paketu', async () => {
+  it('ne otvara ispit bez tajnog dijela', async () => {
     vi.stubEnv('ISPITNA_BAZA_TAJNO', '')
     const response = await dohvati()
     expect(response.status).toBe(503)
     expect((await response.json()).error).toBe('Ovaj ispit još nije objavljen.')
+  })
 
-    vi.stubEnv('ISPITNA_BAZA_TAJNO', path.join(mapa, 'tajno'))
+  it('ispit i službeni odgovori besplatni su uz račun, a objašnjenja nisu', async () => {
     mocks.tier = 'free'
-    expect((await dohvati()).status).toBe(403)
+    const ispit = await dohvati('practice')
+    expect(ispit.status).toBe(200)
+    expect(await ispit.text()).not.toMatch(/"(answer|explanation|rubric)"/)
+    const { review } = await (await predaj()).json()
+    expect(review).toMatchObject({ explanationsLocked: true, official: { 1: { answer: { correct: ['B'] } } } })
+    expect(JSON.stringify(review)).not.toContain('Zato što ne.')
   })
 
   it('neobjavljen predmet ne postoji u produkciji', async () => {
