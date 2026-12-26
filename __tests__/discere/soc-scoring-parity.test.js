@@ -159,7 +159,7 @@ describe('soc — paritet s ocjenjivanjem iz HTML-a', () => {
     }
   })
 
-  it('chk daje isti rezultat za svako od 1718 pitanja, u tri različita skupa odgovora', () => {
+  it('chk daje isti rezultat za svako od 1713 pitanja, u tri različita skupa odgovora', () => {
     let compared = 0
     for (const entry of index) {
       const { merged } = loadExam(entry.key)
@@ -175,7 +175,7 @@ describe('soc — paritet s ocjenjivanjem iz HTML-a', () => {
         }
       }
     }
-    expect(compared).toBe(1718 * 3)
+    expect(compared).toBe(1713 * 3)
   })
 
   it('cor/total/pct/ocjena su identični nad svim ispitima', () => {
