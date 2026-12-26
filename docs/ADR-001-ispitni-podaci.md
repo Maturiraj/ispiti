@@ -66,7 +66,7 @@ Svaki predmet koristi **iste** rute — bez ad-hoc varijanti po predmetu:
 
 ### 5. Službena predaja (26. 12. 2026.)
 
-U ispitnom načinu GET vraća pitanja bez rješenja. Besplatno vježbanje u engleskom
+GET za sve planove i oba načina vraća pitanja bez rješenja. U vježbanju od Standarda pojedinačna provjera vraća razradu samo predanog pitanja. Besplatno vježbanje u engleskom
 i sociologiji obuhvaća prva tri pitanja. Provjera tih odgovora na poslužitelju
 ne vraća službena rješenja i ne ulazi u službeni rezultat. Razrada u vježbanju
 i analiza po temama dostupne su od Standarda. Pravo se provjerava u bazi.

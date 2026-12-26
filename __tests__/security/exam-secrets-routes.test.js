@@ -241,16 +241,16 @@ describe('GET /api/sim/[subject]/exam/[examKey]', () => {
     expect(res.headers.get('Vary')).toBe('Cookie')
   })
 
-  it('plaćeni korisnik dobiva pune podatke i keys:"full"', async () => {
+  it('Standard dobiva sva pitanja bez rješenja', async () => {
     mocks.getUserTier.mockResolvedValue('starter')
     const { GET } = await loadRoutes(makeAdapter())
 
     const res = await GET(...getRequest('practice'))
     const payload = await res.json()
 
-    expect(payload.keys).toBe('full')
-    expect(payload.qs.every((question) => question.sol)).toBe(true)
-    expect(payload.qs[0].exp).toBe('TAJNA-1')
+    expect(payload.keys).toBe('none')
+    expect(payload.qs.every((question) => !question.sol)).toBe(true)
+    expect(payload.qs[0].exp).toBeUndefined()
     expect(payload.meta.label).toBe('2025 — Ljeto A')
     expect(payload.texts.t1).toBe('Ulomak.')
   })
@@ -819,14 +819,14 @@ describe('rute nad pravim engleskim adapterom', () => {
     expect(payload.qs.length).toBe(3)
   })
 
-  it('plaćeni tier dobiva pun payload (politika to izričito dopušta)', async () => {
+  it('Pro prije predaje ne dobiva rješenja ni u vježbanju', async () => {
     mocks.getUserTier.mockResolvedValue('pro')
     const { GET } = await loadEngRoutes()
 
     const payload = await (await GET(...engGetRequest('practice'))).json()
 
-    expect(payload.keys).toBe('full')
-    expect(payload.qs.every(q => q.sol !== undefined)).toBe(true)
+    expect(payload.keys).toBe('none')
+    expect(payload.qs.every(q => q.sol === undefined)).toBe(true)
   })
 
   it('tier iz query stringa se ignorira — vrijedi samo baza', async () => {

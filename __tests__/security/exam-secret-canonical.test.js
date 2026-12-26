@@ -303,18 +303,16 @@ describe('GET /api/sim/[subject]/exam/[examKey] — kvota po listovima', () => {
     expect(adapter.loadSecrets).not.toHaveBeenCalled()
   })
 
-  it('plaćeni tier dobiva sve listove i keys:"full"', async () => {
+  it('Pro dobiva javne listove bez ključeva i transkripta', async () => {
     mocks.getUserTier.mockResolvedValue('pro')
     const { PUBLIC_QUESTION_FIELDS } = await import('@/lib/exam-secrets/subjects/canonical')
     const GET = await loadExamRoute(makeAdapter(PUBLIC_QUESTION_FIELDS))
 
     const payload = await (await GET(...getRequest('practice'))).json()
 
-    expect(payload.keys).toBe('full')
-    expect(leafIdsWithKey(payload.qs)).toHaveLength(GROUP_COUNT * LEAVES_PER_GROUP)
-    // Cijela grupa je unutar kvote → transkript ide, ali javni stimulus OSTAJE:
-    // bez teksta ulomka plaćeni korisnik ispit ne može riješiti.
-    expect(payload.qs[0].stimulus.listening.transcript).toBe('TAJNA-TRANSKRIPT-1')
+    expect(payload.keys).toBe('none')
+    expect(leafIdsWithKey(payload.qs)).toHaveLength(0)
+    expect(payload.qs[0].stimulus.listening.transcript).toBeUndefined()
     expect(payload.qs[0].stimulus.text).toBe('Tekst ulomka 1.')
     expect(payload.qs[0].stimulus.listening.maxPlays).toBe(2)
   })
