@@ -45,6 +45,7 @@ export default function GuestExam({subject,examKey,figures,login}) {
   const q = questions[index]
   const math = subject === 'mat'
   const display = text => math && text ? renderQText(text) : text
+  const graded = questions.filter(task => typeof result?.scores[task.id] === 'boolean').length
   const empty = questions.filter(task => !answerText(answers[task.id])).length
   async function send(submit) {
     if (submit && empty && !window.confirm('Broj neodgovorenih pitanja: '+empty+'. Želiš li svejedno predati ispit?')) return
@@ -77,6 +78,7 @@ export default function GuestExam({subject,examKey,figures,login}) {
       <p>Rezultat se ne sprema. Besplatan račun omogućuje praćenje napretka na sljedećim ispitima.</p>
       <a href={login}>Otvori besplatan račun →</a>
       <h3>Službeni odgovori</h3>
+      {graded < questions.length && <p>Ocjena se odnosi na {graded} od {questions.length} zadataka. Ostale odgovore usporedi sa službenima.</p>}
       {questions.map((task,i)=><p key={task.id}>
         {i+1}. {result.scores[task.id] == null ? 'Ručna provjera' : result.scores[task.id] ? 'Točno' : 'Netočno'}
         <br />Tvoj odgovor · {display(answerText(answers[task.id])) || 'Bez odgovora'}
