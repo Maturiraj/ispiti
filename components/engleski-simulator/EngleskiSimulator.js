@@ -395,6 +395,20 @@ const SNAPSHOT_DEBOUNCE_MS = 400
 // iz kojeg se podižu početni odgovori i pozicija; 'resumeSeconds' je preostalo
 // vrijeme tekuće ispitne cjeline, već izračunato u roditelju (endsAt − now) da se
 // Date.now() ne zove tijekom rendera.
+/** Vježba prije prve predaje: ukupan rezultat bez podataka po zadatku. */
+function PracticeTotals({ totals, onExit }) {
+  return (
+    <div style={{ maxWidth: 560, margin: '0 auto', padding: '40px 20px', textAlign: 'center' }} role="status">
+      <h2 style={{ fontSize: 20, marginBottom: 10 }}>Vježba je završena</h2>
+      {Number.isFinite(totals.pct) && <p style={{ fontSize: 18, fontWeight: 700 }}>{totals.pct} % · Ocjena {totals.grade} · Točno {totals.cor} od {totals.total}</p>}
+      <p style={{ color: 'var(--muted)', margin: '12px 0 20px' }}>
+        {Number.isFinite(totals.pct) ? 'Rješenja i rezultat po zadacima otvaraju' : 'Rezultat i rješenja vježbe otvaraju'} se nakon prve predaje ovog ispita.
+      </p>
+      <button className="btn btn-g" onClick={onExit}>← Natrag</button>
+    </div>
+  )
+}
+
 /** Na koliko se zadataka ocjena odnosi, kad dio ispita traži ručnu provjeru. */
 function GradedNote({ scores }) {
   const all = Object.values(scores)
@@ -454,6 +468,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // gumba kojeg nema, a preview bi tvrdio "0 od 3 točno" i kad su sva tri točna.
   // Povratna informacija s poslužitelja u vježbi bez ključeva: qid → tekst.
   const [feedback, setFeedback] = useState({})
+  // Ukupan rezultat vježbe prije prve predaje ispita.
+  const [totals, setTotals] = useState(null)
   const hasKeys = useMemo(() => qs.some(x => x && x.sol), [qs])
   // `hasKeys` je dovoljan za "Provjeri"/AnswerHelper: free vježbanje dobiva ključ
   // za prvih FREE_LIMIT pitanja, a dalje od njih paywall ionako ne pušta.
@@ -614,6 +630,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     )
   }
 
+  if (totals) return <PracticeTotals totals={totals} onExit={onExit} />
+
   const q = qs[curIdx]
   const bkKey = `${exam.key}_${q.id}`
   const isBookmarked = !!bookmarks[bkKey]
@@ -670,8 +688,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
         const id = q.id
       const ok = result.scores[id]
       const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
-        result.officialAnswers?.[id], result.details?.[id]?.exp,
-        result.awaitingSubmission && 'Rješenje se otvara nakon prve predaje ovog ispita.'].filter(v => typeof v === 'string').join(' · ')
+        result.officialAnswers?.[id], result.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
       setFeedback(prev => ({ ...prev, [id]: text }))
       } catch (error) { showToast(gradeErrorMessage(error)) }
       return
@@ -754,6 +771,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
       setRetryIn(0)
       autoRetryRef.current = false
       endSession()
+      if (server.awaitingSubmission) { setTotals(server); return }
       onDone(buildResult(server))
     } catch (err) {
       setSubmitting(false)
@@ -844,6 +862,9 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
           })}
         </div>
       )}
+      {!examMode && exam.awaitingSubmission && (
+        <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 12 }}>Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita.</p>
+      )}
       <SimulatorPreviewGate
         userAccess={userAccess}
         currentQuestionIndex={curIdx}
@@ -898,7 +919,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               {/* Bez ključa "Provjeri" ne može ništa pokazati; za zaključano
                   pitanje ostaje jer vodi na paywall, a to je njegov jedini posao. */}
-              {!examMode && !rev[q.id] && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
+              {!examMode && !rev[q.id] && (isLocked || !exam.awaitingSubmission) && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
               <button className="btn btn-g" disabled={pos <= 0} onClick={() => goToPos(pos - 1)}>← Prethodno</button>
               <button className="btn btn-g" disabled={pos < 0 || pos >= visIdx.length - 1} onClick={() => goToPos(pos + 1)}>Sljedeće →</button>
               <button className="btn btn-gold" style={{ marginLeft: 'auto' }} disabled={submitting} onClick={() => {

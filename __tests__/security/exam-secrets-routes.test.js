@@ -46,9 +46,9 @@ vi.mock('@/lib/rate-limit', () => ({
 
 /** Pitanja onako kako ih adapter danas vraća — s ključem i obrazloženjem. */
 const RAW_QS = [
-  { id: 'q1', type: 'mc', topic: 'Grammar', q: 'Prvo pitanje?', opts: ['a', 'b'], sol: { cl: 'a' }, exp: 'TAJNA-1' },
-  { id: 'q2', type: 'mc', topic: 'Grammar', q: 'Drugo pitanje?', opts: ['a', 'b'], sol: { cl: 'b' }, exp: 'TAJNA-2' },
-  { id: 'q3', type: 'mc', topic: 'Reading', q: 'Treće pitanje?', opts: ['a', 'b'], sol: { cl: 'a' }, exp: 'TAJNA-3' },
+  { id: 'q1', type: 'mc', topic: 'Grammar', q: 'Prvo pitanje?', sol: { cl: 'a' }, exp: 'TAJNA-1' },
+  { id: 'q2', type: 'mc', topic: 'Grammar', q: 'Drugo pitanje?', sol: { cl: 'b' }, exp: 'TAJNA-2' },
+  { id: 'q3', type: 'mc', topic: 'Reading', q: 'Treće pitanje?', sol: { cl: 'a' }, exp: 'TAJNA-3' },
   { id: 'q4', type: 'sa', topic: 'Writing', q: 'Četvrto pitanje?', sol: { rubric: 'TAJNA-4' }, why: 'TAJNA-5' },
 ]
 
@@ -452,6 +452,7 @@ describe('POST /api/sim/[subject]/grade', () => {
     mocks.createClient.mockResolvedValue(supabase.client)
     const { GRADE_PRACTICE_BUDGET, POST } = await loadGradeRoute(makeAdapter())
     consumeBudget(Array.from({ length: GRADE_PRACTICE_BUDGET }, (_, i) => i))
+    mocks.getUserTier.mockResolvedValue('pro')
 
     // Vježbanje je iscrpilo svoj dio budžeta…
     const practice = await POST(...postRequest({ ...baseBody('attempt-PRAC'), examMode: false }))
@@ -797,8 +798,11 @@ describe('vježba prije prve predaje ne vraća rješenja', () => {
     }))
     const { POST } = await loadRoutes(makeAdapter({ score }))
     const raw = await (await POST(...postRequest(practice('attempt-LOCK')))).text()
-    for (const sentinel of [...SENTINELS, 'officialAnswers', '"review"', '0.75']) expect(raw).not.toContain(sentinel)
-    expect(JSON.parse(raw).scores).toEqual({ q1: true, q2: false, q3: true, q4: null })
+    for (const sentinel of [...SENTINELS, 'officialAnswers', 'review', 'scores', 'points', 'details', 'topicBreakdown', 'q1']) expect(raw).not.toContain(sentinel)
+    expect(JSON.parse(raw)).toEqual(tier === 'free' ? { awaitingSubmission: true }
+      : { pct: 67, grade: 'dobar', cor: 2, total: 3, bodovi: 2, xpGain: 20, awaitingSubmission: true })
+    // Zapis koji učenik smije čitati također nema podataka po temi.
+    for (const row of db.table) expect(row.topic_breakdown).toEqual({})
     // Vježba nije predaja: ne otvara rješenja.
     expect(db.table.filter(row => row.exam_mode)).toHaveLength(0)
   })
@@ -830,12 +834,38 @@ describe('vježba prije prve predaje ne vraća rješenja', () => {
       rateLimitSeen.delete(`u1|sim-grade:${SUBJECT}:${EXAM_KEY}`)
       return (await POST(...postRequest(body))).status
     }
-    for (let i = 0; i < GRADE_PRACTICE_BUDGET; i += 1) expect(await next(practice(`attempt-B00${i}`, { q1: String(i) }))).toBe(200)
-    expect(await next(practice('attempt-B009', { q1: 'a' }))).toBe(429)
-    expect(await next(practice('attempt-B009', { q1: 'a' }))).toBe(429)
+    for (let i = 0; i < GRADE_PRACTICE_BUDGET; i += 1) expect(await next(practice(`attempt-B00${i}`, { q1: String(i), q2: 'a', q3: 'a' }))).toBe(200)
+    expect(await next(practice('attempt-B009', { q1: 'a', q2: 'a', q3: 'a' }))).toBe(429)
+    expect(await next(practice('attempt-B009', { q1: 'a', q2: 'a', q3: 'a' }))).toBe(429)
+  })
+
+  it.each([
+    ['samo jedan odgovor', { q1: 'a' }],
+    ['prazni ostali odgovori', { q1: 'a', q2: ' ', q3: '' }],
+    ['bez odgovora', {}],
+  ])('%s: nema ni ukupnog rezultata, ni potrošenog pokušaja', async (_, answers) => {
+    mocks.getUserTier.mockResolvedValue('pro')
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const { POST } = await loadRoutes(makeAdapter())
+    const res = await POST(...postRequest(practice('attempt-PART', answers)))
+    expect(res.status).toBe(422)
+    expect(Object.keys(await res.json())).toEqual(['error'])
+    expect(db.inserts).toHaveLength(0)
+    expect(mocks.checkRateLimit).not.toHaveBeenCalled()
+  })
+
+  it.each(['free', 'pro'])('%s: provjera jednog zadatka ne govori ništa o njemu', async tier => {
+    mocks.getUserTier.mockResolvedValue(tier)
+    const adapter = makeAdapter()
+    const { POST } = await loadRoutes(adapter)
+    const res = await POST(...postRequest({ ...practice('attempt-ONE1', { q1: 'a' }), checkOnly: true }))
+    expect(await res.json()).toEqual({ awaitingSubmission: true })
+    expect(adapter.score).not.toHaveBeenCalled()
   })
 
   it('vježba koja nije upisana javlja to klijentu', async () => {
+    mocks.getUserTier.mockResolvedValue('pro')
     const db = makeSupabase({ insertError: { code: '08006', message: 'veza prekinuta' } })
     mocks.createClient.mockResolvedValue(db.client)
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -846,6 +876,7 @@ describe('vježba prije prve predaje ne vraća rješenja', () => {
   })
 
   it('redak iz preglednika ne služi za besplatno ocjenjivanje', async () => {
+    mocks.getUserTier.mockResolvedValue('pro')
     const db = makeSupabase({ rows: [{ user_id: 'u1', subject: SUBJECT, exam_key: EXAM_KEY, exam_mode: false, attempt_id: 'attempt-FAKE', answers: { q1: 'a' } }] })
     mocks.createClient.mockResolvedValue(db.client)
     const { GRADE_PRACTICE_BUDGET, POST } = await loadGradeRoute(makeAdapter())

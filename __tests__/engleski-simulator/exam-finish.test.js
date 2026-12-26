@@ -417,3 +417,22 @@ describe('predaja odbijena razmakom (429 + Retry-After)', () => {
     expect(api.calls.grade[1].attemptId === api.calls.grade[0].attemptId).toBe(same);
   });
 });
+
+describe('vježba prije prve predaje ispita', () => {
+  afterEach(() => cleanup());
+
+  it('nema provjere po zadatku, a predaja prikazuje samo ukupan rezultat', async () => {
+    localStorage.clear();
+    window.confirm = vi.fn(() => true);
+    const onDone = vi.fn();
+    const exam = { ...makeVisaExam(), awaitingSubmission: true, qs: makeVisaExam().qs.map(({ sol, exp, ...rest }) => rest) };
+    global.fetch = vi.fn(async () => ({ ok: true, status: 200, headers: { get: () => null },
+      json: async () => ({ pct: 50, grade: 2, cor: 2, total: 4, awaitingSubmission: true }) }));
+    render(e(ExamPlayScreen, { exam, examMode: false, timedMode: false, examContext: {}, onExit: vi.fn(), onDone,
+      userAccess: PRO_ACCESS, isPro: true, examLookup: {}, soundOn: false }));
+    expect(screen.queryByRole('button', { name: 'Provjeri' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Vidi rezultate' }));
+    expect(await screen.findByText(/50 % · Ocjena 2 · Točno 2 od 4/)).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+});
