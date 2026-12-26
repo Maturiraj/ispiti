@@ -692,7 +692,7 @@ const {createElement:e,useState,useEffect,Fragment}=React;
 */
 let EXAMS={};
 const SOC_EXAM_META=[
-{key:"2010_ljeto",year:2010,season:"ljeto",label:"Ljetni rok",qCount:41,mcCount:15,durationSec:5400},
+{key:"2010_ljeto",year:2010,season:"ljeto",label:"Ljetni rok",qCount:41,mcCount:14,durationSec:5400},
 {key:"2010_jesen",year:2010,season:"jesen",label:"Jesenski rok",qCount:40,mcCount:14,durationSec:5400},
 {key:"2011_jesen",year:2011,season:"jesen",label:"Jesenski rok",qCount:41,mcCount:14,durationSec:5400},
 {key:"2011_ljeto",year:2011,season:"ljeto",label:"Ljetni rok",qCount:41,mcCount:14,durationSec:5400},
@@ -1857,8 +1857,7 @@ function asList(v){if(Array.isArray(v))return v;if(typeof v==="string")return[..
  * (__tests__/discere/soc-scoring-parity.test.js).
  *
  * `if(!q||!q.sol) return null` je uvjet bez kojega engine PUCA, a ne degradira:
- * free korisnik u ispitnom modu dobiva sva pitanja bez ključa (ADR-001), a i u
- * izvoru postoje tri `mc` pitanja bez `sol` (2018_jesen: 33_1, 34_1, 35_1).
+ * free korisnik u ispitnom modu dobiva sva pitanja bez ključa (ADR-001).
  */
 function chk(q,a){
   if(!q||!q.sol)return null;

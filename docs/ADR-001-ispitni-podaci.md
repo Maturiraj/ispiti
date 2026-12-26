@@ -237,9 +237,8 @@ Ocjenjivanje je prijepis `chk`/`grade`/`calcXpGain` iz istog HTML-a u
 `lib/sociologija/scoring.js` (HTML ih zadržava jer plaćeni tier ocjenjuje lokalno).
 `__tests__/discere/soc-scoring-parity.test.js` izvlači referentne funkcije acornom ravno iz
 isporučenog HTML-a i uspoređuje ih s modulom nad sva 32 ispita i 3 skupa odgovora — 5154
-usporedbi po pitanju plus `cor/total/pct/ocjena` po ispitu. Poznata iznimka: 2018_jesen ima
-tri `mc` pitanja (33_1, 34_1, 35_1) bez `sol` u izvoru; i modul i engine za njih vraćaju
-`null`, a test ih nabraja poimence. Čuvar `if(!q||!q.sol) return null` u engineu nije
+usporedbi po pitanju plus `cor/total/pct/ocjena` po ispitu. Svako
+zatvoreno pitanje ima ključ, što čuva test modula `sadrzaj`. Čuvar `if(!q||!q.sol) return null` u engineu nije
 kozmetika: free korisnik u ispitnom modu dobiva SVA pitanja bez ključa, pa bi bez njega
 prvo renderiranje ispita bilo TypeError.
 
