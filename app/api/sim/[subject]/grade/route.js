@@ -799,8 +799,8 @@ export async function POST(request, { params } = {}) {
   if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
 
   const result = await scoreAnswers(publicQs, secrets, answers)
-  // Dodatni stupci rezultata v2 stižu samo od adaptera koji ih daje (canonical);
-  // engleski i sociologija upisuju isti redak kao i prije.
+  // Stupce rezultata v2 daje samo canonical adapter. Ishod po zadatku upisuje svaki
+  // službeni ispit, da se ista predaja vrati i nakon ispravka ključa.
   const extras = progressExtras(result)
   if (examMode && isPlainObject(result.scores)) extras.question_results = result.scores
 

@@ -383,14 +383,14 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
         ),
         e("textarea", {
           className: "esej-ta",
-          placeholder: "Ovdje piši školski esej. Svakako napiši uvod, razradu i zaključak.\n\nMinimalno " + esej.minRijeci + " riječi, maksimalno " + esej.maxRijeci + " riječi.",
+          placeholder: "Ovdje piši školski esej. Svakako napiši uvod, razradu i zaključak.\n\nDuljina: " + wordsText(rokEseja(esej), "esej") + ".",
           value: tekst,
           disabled: done || aiState === "loading",
           onChange: ev => setTekst(ev.target.value)
         }),
         e("div", { className: "esej-wc" },
           e("span", { className: "esej-wc-count " + wcCls },
-            wc + " / " + esej.minRijeci + "–" + esej.maxRijeci + " riječi " + (wcOk ? "✓" : wc > esej.maxRijeci ? "(previše)" : (wc > 0 ? "(premalo)" : ""))
+            wc + " / " + wordsText(rokEseja(esej), "esej") + " " + (wcOk ? "✓" : wc > esej.maxRijeci ? "(previše)" : (wc > 0 ? "(premalo)" : ""))
           ),
           saved && e("span", { style: { fontSize: 11, color: "var(--green)", fontWeight: 600 } }, "✓ Automatski spremljeno"),
           e("span", { style: { fontSize: 11, color: "var(--muted)" } }, "Automatski se sprema")
@@ -641,7 +641,7 @@ function SazetakMode({ sazetakKey, onBack, isPro, onPaywall, userAccess }) {
       )
     ),
     e("div", { style: { background: "var(--card)", border: "1px solid var(--border)", borderRadius: "var(--r)", padding: "14px", marginBottom: 12, fontSize: 12, color: "var(--muted)", lineHeight: 1.6 } },
-      e("strong", null, saz.tekstNaslov), " · ", saz.minRijeci, "–", saz.maxRijeci, " riječi · sažmi vlastitim riječima"
+      e("strong", null, saz.tekstNaslov), " · ", wordsText(rokEseja(saz), "sazetak"), " · sažmi vlastitim riječima"
     ),
     e("textarea", {
       value: tekst,
@@ -712,7 +712,7 @@ function SazetakMode({ sazetakKey, onBack, isPro, onPaywall, userAccess }) {
           )
         ),
         !aiResult.duljina_ok && e("div", { style: { background: "rgba(248,113,113,.1)", border: "1px solid rgba(248,113,113,.2)", borderRadius: 8, padding: "10px 14px", marginBottom: 12, fontSize: 13, color: "var(--red)" } },
-          "⚠️ Duljina sažetka (" + wc + " riječi) nije u zadanom rasponu " + saz.minRijeci + "–" + saz.maxRijeci + " riječi."
+          "⚠️ Duljina sažetka (" + wc + " riječi) nije u rasponu: " + wordsText(rokEseja(saz), "sazetak") + "."
         ),
         aiResult.pohvala && e("div", { style: { marginBottom: 8, fontSize: 14 } },
           e("span", { style: { fontSize: 13, fontWeight: 700, color: "var(--green)" } }, "> "), aiResult.pohvala

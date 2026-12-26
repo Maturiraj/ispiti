@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useMemo, Fragment } from 'react';
 import { EXAMS, TOPIC_LABELS, ESEJI, SAZECI, TLBL } from '../hrvatskiSimulatorData';
+import { rokEseja, wordsText } from '../data/rokovi';
 import { e, LL } from '../utils/helpers';
 import { loadExam, loadExams } from '../utils/examsLoader';
 import { LoadStatus, useLoad } from './ExamGate';
@@ -167,7 +168,7 @@ function BrowseScreen({onBack,initialSearch,initialGlobal,userAccess}){
                       e("span",{style:{fontSize:10,padding:"2px 7px",borderRadius:4,background:"rgba(100,210,100,.15)",border:"1px solid rgba(100,210,100,.3)",color:"#6dca6d",fontWeight:700,flexShrink:0}},"📝 Sažetak"),
                       e("span",{style:{fontSize:12,color:"var(--muted)"}},saz.tekstNaslov)
                     ),
-                    e("span",{style:{fontSize:11,color:"#6dca6d",flexShrink:0}},saz.minRijeci+"–"+saz.maxRijeci+" rij.")
+                    e("span",{style:{fontSize:11,color:"#6dca6d",flexShrink:0}},wordsText(rokEseja(saz),"sazetak"))
                   ),
                   /* Esej */
                   esej&&e("div",{style:{background:"rgba(75,123,255,.04)",border:"1px solid rgba(75,123,255,.18)",borderTop:"none",padding:"9px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",borderRadius:"0 0 var(--r) var(--r)",cursor:"default"}},
@@ -175,7 +176,7 @@ function BrowseScreen({onBack,initialSearch,initialGlobal,userAccess}){
                       e("span",{style:{fontSize:10,padding:"2px 7px",borderRadius:4,background:"var(--blue-d)",border:"1px solid rgba(75,123,255,.25)",color:"var(--blue)",fontWeight:700,flexShrink:0}},"✍️ Esej"),
                       e("span",{style:{fontSize:12,color:"var(--muted)"}},(esej.naslov||"Školski esej")+(ex.razina?" · Razina "+ex.razina:""))
                     ),
-                    e("span",{style:{fontSize:11,color:"var(--blue)",flexShrink:0}},esej.minRijeci+"–"+esej.maxRijeci+" rij.")
+                    e("span",{style:{fontSize:11,color:"var(--blue)",flexShrink:0}},wordsText(rokEseja(esej),"esej"))
                   )
                 );
               })
