@@ -1,0 +1,44 @@
+import { it, expect, vi } from 'vitest'
+import { catalog, latestSummer, limited } from '@/lib/exam-secrets/summer'
+import { GET } from '@/app/api/sim/[subject]/exam/[examKey]/route'
+import { POST } from '@/app/api/sim/[subject]/grade/route'
+
+vi.mock('@/lib/supabase/server',()=>({createClient: async()=>({auth:{getUser:async()=>({data:{user:null}})}})}))
+const row = (year,season='ljeto',level='A',verified=true) => ({year,season,level,verified,key:String(year)+season+level})
+it('uzima samo zadnji potvrđeni ljetni A rok i prati novi popis',()=>{
+  const rows=[row(2024),row(2025,'jesen'),row(2026,'zima'),row(2025,'ljeto','B'),row(2025,'ljeto','A',false)]
+  expect(latestSummer(rows)).toBe(rows[0].key)
+  expect(latestSummer([...rows,row(2026)])).toBe(row(2026).key)
+  expect(latestSummer(rows.slice(1))).toBeNull()
+})
+it('ograničava dohvat i predaju zasebno',()=>{
+  const req = new Request('https://localhost',{headers:{'x-real-ip':'unit'}})
+  for(let i=0;i<6;i++) expect(limited(req,'grade',0)).toBe(false)
+  expect(limited(req,'grade',1)).toBe(true)
+  expect(limited(req,'exam',1)).toBe(false)
+  expect(limited(req,'grade',60000)).toBe(false)
+})
+it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spremanja',async subject=>{
+  const rows = await catalog(subject)
+  const key = latestSummer(rows)
+  expect(key).toBeTruthy()
+  const headers = {'x-real-ip':subject}
+  const get = examKey=>GET(new Request('https://localhost',{headers}),{params:{subject,examKey}})
+  const post = examKey=>POST(new Request('https://localhost',{headers,method:'POST',
+    body:JSON.stringify({examKey,answers:{},examMode:true,attemptId:'guest-test'})}),{params:{subject}})
+  const response = await get(key)
+  expect(response.status).toBe(200)
+  const exam = await response.json()
+  expect(exam.qs.length).toBeGreaterThan(0)
+  expect(exam.qs.every(q=> !q.sol && !q.exp && !q.steps)).toBe(true)
+  const res = await post(key)
+  expect(res.status).toBe(200)
+  const body = await res.json()
+  expect(Object.keys(body.officialAnswers).length).toBeGreaterThan(0)
+  expect(body).not.toHaveProperty('topicBreakdown')
+  for(const season of ['jesen','ljeto']) {
+    const other = rows.find(row=>row.key!==key && row.season===season)
+    expect((await get(other.key)).status).toBe(401)
+    expect((await post(other.key)).status).toBe(401)
+  }
+})
