@@ -21,7 +21,7 @@ it.each(['eng', 'soc'])('%s: ponuđeni odgovori svih ispita su potpuni', subject
     const scores = Object.fromEntries(auto.map(q => [q.id, false]))
     const answers = Object.fromEntries(auto.map(q => [q.id,
       q.type === 'ms' ? ['A', 'B', 'C', 'D', 'E'].slice(0, q.nsel ?? 2)
-        : q.items ? Object.fromEntries(q.items.map((item, i) => [item, (q.rights ?? q.opts)[i]]))
+        : q.items ? Object.fromEntries(q.items.map((item, i) => [item, (q.rights ?? q.opts)[i % (q.rights ?? q.opts).length]]))
           : 'A']))
     expect(auto.length).toBeGreaterThan(0)
     expect(countUnanswered(qs, scores, answers), file).toBe(0)
