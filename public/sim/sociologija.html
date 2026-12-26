@@ -768,6 +768,7 @@ function socIngestExam(payload){
   ex.label=meta.label||fallback.label;
   ex.qs=payload.qs;
   ex.keys=payload.keys||"none";
+  ex.awaitingSubmission=!!payload.awaitingSubmission;
   return ex;
 }
 const SOC_PRACTICE_LOCKED="Ova se vježba slaže od zadataka iz ispita koje si već predao/la. Prvo predaj jedan ispit.";
@@ -4767,6 +4768,11 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
   /* Bez ključeva rezultat može dati SAMO poslužitelj (free u ispitnom modu).
      Dok ga nema, ekran ne smije izmisliti ni postotak ni ocjenu — čeka se, a
      odgovori su u nacrtu, pa ni osvježavanje stranice ne pojede pokušaj. */
+  if(score&&score.awaitingSubmission)return e("div",{className:"results",role:"status",style:{textAlign:"center",paddingTop:40}},
+    e("h2",null,"Vježba je završena"),
+    Number.isFinite(score.pct)&&e("p",{style:{fontSize:18,fontWeight:700}},score.pct+" % · Ocjena "+score.grade+" · Točno "+score.cor+" od "+score.total),
+    e("p",{style:{color:"var(--muted)",margin:"12px 0 20px"}},(Number.isFinite(score.pct)?"Rješenja i rezultat po zadacima otvaraju":"Rezultat i rješenja vježbe otvaraju")+" se nakon prve predaje ovog ispita."),
+    e("button",{className:"btn btn-g",onClick:onBack},"← Natrag"));
   if(!score&&(waiting||failed))return e(Fragment,null,
     e("div",{className:"nav"},
       e("button",{className:"btn btn-g",style:{fontSize:13,padding:"6px 12px"},onClick:onBack},"← Natrag"),
@@ -5015,8 +5021,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
       const id = question.id
       const ok = data.scores[id]
       const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
-        data.officialAnswers?.[id], data.details?.[id]?.exp,
-        data.awaitingSubmission&&'Rješenje se otvara nakon prve predaje ovog ispita.'].filter(v => typeof v === 'string').join(' · ')
+        data.officialAnswers?.[id], data.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
       setPreview(prev => ({ ...prev, [id]: text }))
     }catch(err){ setPreview(prev=>({...prev,[question.id]:(err&&err.status===429&&err.message)||"Pokušaj ponovno."})); }
   }
@@ -5231,7 +5236,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
     return map;
   }
   function localAggregate(){
-    const autoQ2=QSX.filter(x=>x.type!=="sa"&&x.type!=="es");
+    const autoQ2=QSX.filter(x=>x.type!=="sa"&&x.type!=="es"&&chk(x,answers[x.id])!==null);
     let cor2=0;autoQ2.forEach(x=>{if(chk(x,answers[x.id])===true)cor2++;});
     const pct2=autoQ2.length?Math.round(cor2/autoQ2.length*100):0;
     return {pct:pct2,grade:grade(pct2),cor:cor2,total:autoQ2.length,bodovi:null,
@@ -5255,7 +5260,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
     doneCalledRef.current=true;
     socClearDraft(draftKey);
     const scoreMap=(result.scores&&typeof result.scores==="object")?result.scores:{};
-    if(result.repeated)return;
+    if(result.repeated||result.awaitingSubmission)return;
     if(onDone)onDone({
       pct:result.pct,grade:result.grade,cor:result.cor,total:result.total,
       examKey:exam.key,examLabel:exam.year+". "+exam.label,
@@ -5326,6 +5331,8 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
       submittingRef.current=false;
       setSubmitting(false);
       const status=(err&&err.status)||0;
+      // Vježba bez svih odgovora: povratak na zadatke, ne ekran s greškom.
+      if(status===422){setDone(false);window.alert((err&&err.message)||"Odgovori na sve zadatke.");return;}
       const wait=status===429?((err&&err.retryAfterSec)||0):0;
       setSubmitError({message:(err&&err.message)||"Slanje rezultata nije uspjelo.",status,
         local:!!local});
@@ -5541,7 +5548,8 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
           ),
           e("div",{className:"qnav"},
             e("button",{className:"btn btn-g",disabled:cur===0,title:"← tipka",onClick:()=>{recordTime(cur);const nc=cur-1;setCur(nc);setVisited(v=>({...v,[nc]:true}));if(!practice)setShownAnswers({});}},"← Prethodno"),
-            practice&&!hasKey(q)&&e("button",{className:"btn btn-chk",onClick:()=>checkPreview(q)},"Provjeri"),
+            practice&&!hasKey(q)&&!exam.awaitingSubmission&&e("button",{className:"btn btn-chk",onClick:()=>checkPreview(q)},"Provjeri"),
+            practice&&exam.awaitingSubmission&&e("span",{style:{fontSize:12,color:"var(--muted)"}},"Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita."),
           practice&&preview[q.id]&&e("span",{role:"status"},preview[q.id]),
           // Isto vrijedi za „Provjeri“: bez ključa gumb ne bi imao čime
             // provjeriti, pa bi tiho ne radio ništa.

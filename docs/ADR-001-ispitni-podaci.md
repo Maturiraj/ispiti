@@ -76,9 +76,11 @@ taj ispit prvi put predao. Uvjet provjerava poslužitelj pri svakom zahtjevu, iz
 sam potvrdio; odgovor nosi `awaitingSubmission` dok uvjet nije ispunjen. Do tada:
 
 - GET u načinu `practice` ne vraća nijedno rješenje (`keys: "none"`);
-- provjera jednog zadatka vraća samo točno ili netočno, jednom dnevno po zadatku;
-- rezultat vježbe ne sadrži službene odgovore, rubriku ni djelomične bodove, a dnevni budžet
-  vrijedi i za plaćene planove;
+- vježba vraća samo ukupan rezultat, bez ijednog podatka po zadatku (ni po temi, ni u
+  zapisu koji učenik smije čitati), i to tek kad je na svaki automatski ocijenjen zadatak dan
+  potpun odgovor (inače 422); dnevni budžet vrijedi i za plaćene planove;
+- provjera pojedinog zadatka nije dostupna, a besplatna vježba prva tri zadatka nema
+  rezultat jer bi ih i ukupan rezultat otkrio;
 - vježbe složene iz više ispita (kartice, dnevni izazov, vježba po temi, virtualni ispit,
   greške) uzimaju zadatke samo iz predanih ispita.
 
@@ -91,8 +93,9 @@ Jedinstveni indeks dopušta jedan takav ispit po učeniku, predmetu i roku. Pono
 iste predaje (isti `attemptId` i isti odgovori) vraća izvorni rezultat. Svaka druga predaja istog
 ispita ocjenjuje se kao vježba (`repeated`), bez novog zapisa i bez XP-a.
 
-**Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva ocjenu,
-ali se ne sprema, pa u percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog
+**Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva
+samo ocjenu i bodove, bez rezultata po zadatku i službenih odgovora, i ne sprema se, pa u
+percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog
 zapisa ima `no-store`.
 
 Odgovori svih ruta imaju `Cache-Control: private, no-store` i `Vary: Cookie`. Potrebne su

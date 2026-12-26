@@ -128,6 +128,25 @@ describe('predaja', () => {
   })
 })
 
+describe('vježba prije prve predaje', () => {
+  const practise = answers => grade({ examMode: false, answers })
+
+  it('free ne dobiva rezultat, a dohvat kaže da se ispit prvo predaje', async () => {
+    expect(await (await get(EXAM, 'practice')).json()).toMatchObject({ keys: 'none', awaitingSubmission: true })
+    expect(await (await practise(correct)).json()).toEqual({ awaitingSubmission: true })
+    useDb([official()])
+    expect(await (await get(EXAM, 'practice')).json()).not.toHaveProperty('awaitingSubmission')
+  })
+
+  it('Standard dobiva samo zbroj, i to za potpunu vježbu', async () => {
+    mocks.tier = 'starter'
+    const { [questionIds[0]]: _missing, ...partial } = correct
+    expect((await practise(partial)).status).toBe(422)
+    expect(await (await practise(correct)).json())
+      .toEqual({ pct: 100, grade: 5, cor: 62, total: 62, bodovi: 62, xpGain: 144, awaitingSubmission: true })
+  })
+})
+
 describe('popis predanih ispita', () => {
   it('sadrži samo vlastite potvrđene ispite predmeta', async () => {
     useDb([official(), official('u2', '2023_ljeto'), { ...official('u1', '2022_ljeto_A'), verified: false },
