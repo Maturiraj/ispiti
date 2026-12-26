@@ -20,6 +20,10 @@
  *   odbija zapisati porast bez izričitog `--allow-increase` (to je promjena
  *   politike i traži izmjenu ADR-a).
  *
+ *   Iznimka: kvizovi u skriptama koje je predmet izričito označio kao autorske
+ *   (`autorski.json`, ADR-001 §6a). Ne broje se, ali ih
+ *   __tests__/ispiti/autorski-kvizovi.test.js uspoređuje sa službenim ispitima.
+ *
  * CLI:
  *   node scripts/security/exam-secret-scan.mjs                   # provjeri (izlaz 1 na pad)
  *   node scripts/security/exam-secret-scan.mjs --write-baseline   # regeneriraj baseline (samo prema dolje)
@@ -145,7 +149,7 @@ const SKIP_DIRS = new Set([
 const NON_RUNTIME_TOP_DIRS = new Set(['scripts', '__tests__', 'docs', 'supabase', 'agents'])
 
 const GRAPH_EXTENSIONS = Object.freeze(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.json'])
-const SCAN_EXTENSIONS = Object.freeze(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.json', '.html'])
+export const SCAN_EXTENSIONS = Object.freeze(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.json', '.html'])
 
 /** Korijenske mape koje se skeniraju: sve osim izuzetih. Izračunato, ne popisano ručno. */
 export async function listScanRootDirs(root = REPO_ROOT) {
@@ -471,6 +475,48 @@ export function countSecretKeys(source, matchers = DEFAULT_MATCHERS) {
   return strong + (matchers.weak ? countMatches(matchers.weak, source) : 0)
 }
 
+/** Mapa u kojoj predmeti skripata drže podatke; jedino ondje oznaka vrijedi. */
+const SCRIPT_DATA_DIR = 'app/skripte/data'
+export const AUTHOR_MARK_FILE = 'autorski.json'
+
+/**
+ * Autorski dijelovi skripata: `app/skripte/data/<predmet>/autorski.json`, oblika
+ * `{ "autorski": true, "opseg": ["poglavlja"] }`. Opseg su mape ili datoteke unutar
+ * iste mape predmeta. Neispravna oznaka ruši provjeru umjesto da tiho izuzme
+ * previše ili premalo.
+ *
+ * @returns {Promise<string[]>} putanje od korijena, bez završne kose crte
+ */
+export async function loadAuthorScopes(root = REPO_ROOT) {
+  const subjects = await readdir(path.join(root, SCRIPT_DATA_DIR), { withFileTypes: true }).catch(() => [])
+  const scopes = []
+  for (const subject of subjects) {
+    if (!subject.isDirectory()) continue
+    const mark = `${SCRIPT_DATA_DIR}/${subject.name}/${AUTHOR_MARK_FILE}`
+    if (!(await stat(path.join(root, mark)).catch(() => null))) continue
+    const fail = (reason) => { throw new Error(`${mark}: ${reason}`) }
+    let parsed
+    try {
+      parsed = JSON.parse(await readFile(path.join(root, mark), 'utf8'))
+    } catch {
+      fail('nije ispravan JSON')
+    }
+    if (parsed?.autorski !== true) fail('"autorski" mora biti true')
+    if (!Array.isArray(parsed.opseg) || parsed.opseg.length === 0) fail('"opseg" mora biti popis mapa ili datoteka')
+    for (const part of parsed.opseg) {
+      const segments = typeof part === 'string' ? part.split('/') : []
+      if (!segments.length || !segments.every((name) => /^[\w-][\w.-]*$/.test(name))) fail('opseg smije biti samo unutar mape predmeta')
+      const scope = `${SCRIPT_DATA_DIR}/${subject.name}/${part}`
+      if (!(await stat(path.join(root, scope)).catch(() => null))) fail(`opseg ne postoji: ${part}`)
+      scopes.push(scope)
+    }
+  }
+  return scopes.sort()
+}
+
+export const isInAuthorScope = (relPosixPath, scopes) =>
+  scopes.some((scope) => relPosixPath === scope || relPosixPath.startsWith(`${scope}/`))
+
 /**
  * Vraća { files: { relPath: count }, totalHits, fileCount, roots }.
  *
@@ -483,18 +529,21 @@ export function countSecretKeys(source, matchers = DEFAULT_MATCHERS) {
  */
 export async function scanSecretKeys({ root = REPO_ROOT, rootDirs, keys } = {}) {
   const matchers = keys ? makeKeyMatchers(keys) : DEFAULT_MATCHERS
+  // `alt` je u javnom ispitu opis slike za čitače zaslona (vidi scanPublicExamPayloads).
+  const examMatchers = makeKeyMatchers(matchers.keys.filter((key) => key !== 'alt'))
   const files = {}
   let totalHits = 0
   const dirs = rootDirs ?? (await listScanRootDirs(root))
+  const authorScopes = await loadAuthorScopes(root)
 
   for (const dir of dirs) {
     await walk(path.join(root, dir), {
       extensions: SCAN_EXTENSIONS,
       onFile: async (absPath) => {
         const rel = toPosix(path.relative(root, absPath))
-        if (isSecretDataPath(rel)) return
+        if (isSecretDataPath(rel) || isInAuthorScope(rel, authorScopes)) return
         const source = await readFile(absPath, 'utf8').catch(() => '')
-        const count = countSecretKeys(source, matchers)
+        const count = countSecretKeys(source, /^content\/[^/]+\/exams\/[^/]+\.json$/.test(rel) ? examMatchers : matchers)
         if (count === 0) return
         files[rel] = count
         totalHits += count
