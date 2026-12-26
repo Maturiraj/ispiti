@@ -41,7 +41,7 @@ Jedna datoteka `.jsonl` je jedan ispit. Prvi redak opisuje ispit, a svaki sljede
 | Vrsta | Dodatna polja | Bodovanje |
 | --- | --- | --- |
 | `izbor` | `ponudeno` (tekst ili slika), `odgovor: "D"` | automatski |
-| `visestruki_izbor` | `ponudeno`, `odgovor: ["A", "C"]` | automatski, sve ili ništa |
+| `visestruki_izbor` | `ponudeno`, `odgovor: ["A", "C"]`, `bodovanje` | `po odgovoru` ili `sve ili ništa`, prema službenom ključu |
 | `povezivanje` | `lijevo`, `desno`, `odgovor: {"1": "C"}` | automatski, po paru |
 | `redoslijed` | `stavke`, `odgovor: ["2", "1"]` | automatski, sve ili ništa |
 | `dopuna` | `praznine`, `ponudaRijeci`, `odgovor: {"1": ["…"]}` | automatski, po praznini |

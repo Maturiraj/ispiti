@@ -22,7 +22,7 @@ const dvije = [{ oznaka: '1', tekst: 'prvo' }, { oznaka: '2', tekst: 'drugo' }]
 function uzorak() {
   const zadatci = [
     zadatak('1', 'izbor', { ponudeno: [{ oznaka: 'A', tekst: '$\\frac{1}{2}$' }, { oznaka: 'B', slika: { datoteka: 'p/karta-odgovor.png', sha256: sha(slika), alt: 'Izmišljena slika' } }], odgovor: 'B', objasnjenje: 'TAJNO-objašnjenje' }),
-    zadatak('2', 'visestruki_izbor', { bodovi: 2, ponudeno: [{ oznaka: 'A', tekst: 'a' }, { oznaka: 'B', tekst: 'b' }, { oznaka: 'C', tekst: 'c' }], odgovor: ['A', 'C'] }),
+    zadatak('2', 'visestruki_izbor', { bodovi: 2, ponudeno: [{ oznaka: 'A', tekst: 'a' }, { oznaka: 'B', tekst: 'b' }, { oznaka: 'C', tekst: 'c' }], odgovor: ['A', 'C'], bodovanje: 'po odgovoru' }),
     zadatak('3', 'povezivanje', { bodovi: 2, lijevo: dvije, desno: [{ oznaka: 'A', tekst: 'x' }, { oznaka: 'B', tekst: 'y' }], odgovor: { 1: 'B', 2: 'A' } }),
     zadatak('4', 'redoslijed', { stavke: dvije, odgovor: ['2', '1'] }),
     zadatak('5', 'dopuna', { praznine: dvije, ponudaRijeci: ['kiša', 'snijeg'], odgovor: { 1: ['kiša'], 2: ['snijeg'] } }),
@@ -62,6 +62,7 @@ describe('uvoz ispita iz ispitne baze', () => {
     const { javni, tajni } = sastaviIspit(uzorak(), citaj)
     const ocijeni = (index, odgovor) => scoreQuestion({ ...javni.qs[index], ...tajni[javni.qs[index].id] }, odgovor).earned
     expect(ocijeni(0, 'B')).toBe(1)
+    expect([['A', 'C'], ['A', 'B'], ['B'], ['A', 'B', 'C'], undefined].map(odgovor => ocijeni(1, odgovor))).toEqual([2, 1, 0, 0, 0])
     expect(ocijeni(2, { 1: 'B', 2: 'B' })).toBe(1)
     expect(ocijeni(4, { 1: 'kiša', 2: 'snijeg' })).toBe(1)
     expect(ocijeni(6, '1,55 m/s')).toBe(1)
@@ -71,6 +72,7 @@ describe('uvoz ispita iz ispitne baze', () => {
   it.each([
     ['zadatak iz knjižice', z => z.splice(3, 1), /3: zadatak iz knjižice nije u zapisu/],
     ['odgovor', (_, daj) => { delete daj('1').odgovor }, /1: nedostaje odgovor/],
+    ['pravilo bodovanja', (_, daj) => { delete daj('2').bodovanje }, /2: bodovanje mora biti/],
     ['odgovor za jednu prazninu', (_, daj) => { delete daj('5').odgovor[2] }, /5\.answer\.accepted\.2/],
     ['bod', (_, daj) => { delete daj('4').bodovi }, /4: nedostaju bodovi/],
     ['zbroj kriterija', (_, daj) => { daj('8').kriteriji.pop() }, /8: kriteriji daju 1, a zadatak nosi 3/],

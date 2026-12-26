@@ -39,7 +39,7 @@ const POLJA_ISPITA = ['zapis', 'shema', 'ispit', 'predmet', 'razina', 'godina', 
 const POLJA_ZADATKA = ['zapis', 'oznaka', 'vrsta', 'pitanje', 'bodovi', 'tema', 'ishodi', 'stranica', 'kljucStranica', 'objasnjenje',
   'skupina', 'prilozi', 'polazniTekst', 'izvorTeksta', 'kod', 'tablica', 'tekstNakonPriloga', 'jezik', 'stanje', 'sporno']
 const POLJA_VRSTE = {
-  izbor: ['ponudeno', 'odgovor'], visestruki_izbor: ['ponudeno', 'odgovor'], povezivanje: ['lijevo', 'desno', 'odgovor'],
+  izbor: ['ponudeno', 'odgovor'], visestruki_izbor: ['ponudeno', 'odgovor', 'bodovanje'], povezivanje: ['lijevo', 'desno', 'odgovor'],
   redoslijed: ['stavke', 'odgovor'], dopuna: ['praznine', 'ponudaRijeci', 'odgovor'], tocno_netocno: ['tvrdnje', 'odgovor'],
   kratki: ['odgovor'], produzeni: ['kriteriji', 'uzorak', 'crtez'], esej: ['kriteriji', 'uzorak', 'crtez'],
   skupina: [], slusanje: ['slusanje'],
@@ -106,7 +106,9 @@ function sadrzajVrste(zadatak, greska, slikaOpcije) {
 
   switch (vrsta) {
     case 'izbor': return { options: stavke(zadatak.ponudeno, 'ponudeno'), answer: { ...answer, kind: 'choice', correct: [odgovor] } }
-    case 'visestruki_izbor': return { options: stavke(zadatak.ponudeno, 'ponudeno'), answer: { ...answer, kind: 'choice', correct: odgovor } }
+    case 'visestruki_izbor':
+      if (!['po odgovoru', 'sve ili ništa'].includes(zadatak.bodovanje)) return javi('bodovanje mora biti „po odgovoru” ili „sve ili ništa”')
+      return { options: stavke(zadatak.ponudeno, 'ponudeno'), answer: { ...answer, kind: 'choice', correct: odgovor, ...(zadatak.bodovanje === 'po odgovoru' ? { scoring: 'per_choice' } : {}) } }
     case 'povezivanje': return { left: stavke(zadatak.lijevo, 'lijevo'), right: stavke(zadatak.desno, 'desno'), answer: { ...answer, kind: 'matching', pairs: odgovor } }
     case 'redoslijed': return { items: stavke(zadatak.stavke, 'stavke'), answer: { ...answer, kind: 'ordering', order: odgovor } }
     case 'tocno_netocno': return { statements: stavke(zadatak.tvrdnje, 'tvrdnje'), answer: { ...answer, kind: 'true_false', values: odgovor } }
