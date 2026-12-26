@@ -81,8 +81,11 @@ function EssayGrader({q,answer,isPro,onPaywall}){
   return null;
 }
 
-function MatQ({q,a,setA,rev}){
+// Dok rješenje nije otvoreno (q.sol ne postoji), pregled zna samo ukupni ishod (verdict).
+function MatQ({q,a,setA,rev,verdict}){
   const cur=a||{};
+  const pairs=q.sol?.pairs;
+  const matches=(l,r)=>pairs?pairs.some(p=>p.l===l&&p.r===r):verdict===true;
   const[activeLeft,setActiveLeft]=useState(null);
 
   // Paleta boja za parove — svaki par dobiva svoju boju
@@ -145,9 +148,7 @@ function MatQ({q,a,setA,rev}){
             const isActive=activeLeft===lft;
             const col=ch?getColor(lft):null;
             const pairNum=ch?getPairIndex(lft)+1:null;
-            const cr=q.sol.pairs.find(p=>p.l===lft)?.r;
-            const ok=rev&&ch===cr;
-            const bad=rev&&ch&&ch!==cr;
+            const ok=rev&&matches(lft,ch);
 
             // Stil ovisno o stanju
             let style={};
@@ -193,8 +194,7 @@ function MatQ({q,a,setA,rev}){
             const isSelectable=!!activeLeft&&(!isUsed||(usedByKey!==undefined));
             const col=isUsed?getColorByOpt(opt):null;
             const pairNum=isUsed&&usedByKey?getPairIndex(usedByKey)+1:null;
-            const ok=rev&&q.sol.pairs.some(p=>p.r===opt&&cur[p.l]===opt);
-            const bad=rev&&isUsed&&!ok;
+            const ok=rev&&isUsed&&matches(usedByKey,opt);
 
             let style={};
             if(rev){
@@ -234,11 +234,11 @@ function MatQ({q,a,setA,rev}){
       e("button",{className:"mat-clear-btn",onClick:()=>{setA({});setActiveLeft(null);}},"✕ Poništi sve"),
 
     /* Review prikaz točnih odgovora */
-    rev&&e("div",{style:{marginTop:12}},
+    rev&&pairs&&e("div",{style:{marginTop:12}},
       e("div",{className:"mat-mobile-section-title"},"Točni parovi"),
       e("div",{className:"mat-pairs-summary"},
         q.items.map((lft,i)=>{
-          const cr=q.sol.pairs.find(p=>p.l===lft)?.r;
+          const cr=pairs.find(p=>p.l===lft)?.r;
           const ch=cur[lft];const ok=ch===cr;
           return e("div",{key:i,className:"mat-pair-row",
             style:{borderLeft:"3px solid "+(ok?"var(--green)":"var(--red)"),
@@ -278,23 +278,14 @@ function SaAiHelper({q}){
   );
 }
 
-// qid je izvorni id pitanja (u virtualnim sesijama q.id je prenumeriran), pa distraktori
-// moraju ići po njemu, a ne po q.id.
-function AnswerHelper({q,show,onToggle,autoExpand,examKey,qid}){
-  const _qid=qid!=null?qid:q.id;
+// Prikazuje se samo uz otvoreno rješenje; objašnjenja krivih odgovora stižu s njim (q.distraktori).
+function AnswerHelper({q,show,onToggle,autoExpand}){
   const[aiState,setAiState]=useState("idle");
   const[aiText,setAiText]=useState("");
   const[dState,setDState]=useState("idle"); // analiza distraktora (zašto su ostali krivi)
   const[dText,setDText]=useState("");
-  const[staticD,setStaticD]=useState(null); // unaprijed generirani distraktori (lazy-load)
-  useEffect(()=>{setAiState("idle");setAiText("");setDState("idle");setDText("");setStaticD(null);},[q.id]);
-  useEffect(()=>{
-    let alive=true;
-    if(q.type==="mc"&&examKey!=null){
-      import('../data/distraktoriData.js').then(m=>{ if(alive) setStaticD(m.getDistraktori(examKey,_qid)); }).catch(()=>{});
-    }
-    return ()=>{alive=false;};
-  },[_qid,examKey,q.type]);
+  const staticD=q.distraktori;
+  useEffect(()=>{setAiState("idle");setAiText("");setDState("idle");setDText("");},[q.id]);
 
   async function fetchDistractors(){
     setDState("loading");

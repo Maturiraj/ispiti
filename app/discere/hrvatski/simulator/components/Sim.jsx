@@ -1,15 +1,26 @@
 'use client';
 import React, { useState, useEffect, useMemo, useRef, Fragment } from 'react';
 import confetti from 'canvas-confetti';
-import { EXAMS, TOPIC_LABELS, ESEJI, SAZECI, TLBL } from '../hrvatskiSimulatorData';
-import { e, LL, chk, hasAns, lsSave, lsGet, playWrongSound, calcXpGain, xpProgress, getLevel, qIdentity, computeSecLeft } from '../utils/helpers';
+import { EXAMS, TOPIC_LABELS, TLBL } from '../hrvatskiSimulatorData';
+import { e, LL, chk, hasAns, lsSave, playWrongSound, xpProgress, getLevel, qIdentity, computeSecLeft } from '../utils/helpers';
+import { getMaxBodovi, scoreExam } from '../utils/scoring';
+import { blockFor, isConfirmed } from '../data/rokovi';
+import { submitGrade, newAttemptId, gradeErrorMessage } from '@/lib/discere/grade-client';
+import { GRADE_AUTO_RETRY_MAX_SEC } from '@/lib/exam-secrets/grade-policy';
 import ShareStoryCard from '@/components/shared/ShareStoryCard';
-import { FREE_LIMIT, canSeeHrvAnalysis, isHrvFreePracticeExam } from '@/components/discere/paywall/paywallHelpers';
+import { FREE_LIMIT, canSeeHrvAnalysis } from '@/components/discere/paywall/paywallHelpers';
 import LockedAnalysisSection from '@/components/discere/paywall/LockedAnalysisSection';
 import { generateStrategyTips } from '../utils/pedagogy';
 import { skriptaZaPitanje, skriptaUrl } from '../data/lektiraSkripta';
 import { EssayGrader, MatQ, SaAiHelper, AnswerHelper, ContextPanel } from './QuestionWidgets';
 import { isGameModeEnabled } from '@/lib/config/featureFlags';
+import { isOwnDraft, isUnownedDraft } from '@/lib/discere/draft-owner';
+import UnownedDraft from '@/components/discere/UnownedDraft';
+
+const examDraftKey=key=>"discere_exam_"+(key||"x");
+const isExpired=draft=>computeSecLeft(draft.deadline,Date.now())<=0;
+/** Trajno odbijena predaja: ponavljanje ne može uspjeti (401 i 429 mogu). */
+const isRejected=status=>status>=400&&status<500&&![401,422,429].includes(status);
 
 // Compute ambient exam overlay opacities based on time remaining
 function computeAmbientOpacities(secLeft, total) {
@@ -26,10 +37,10 @@ function computeAmbientOpacities(secLeft, total) {
 }
 
 // Generate smart algorithmic insights from exam timing + accuracy data
-function computeSmartInsights(qTimes, answers, questions) {
+function computeSmartInsights(qTimes, questions, verdict) {
   const mcQs = questions.filter(q => q.type === 'mc');
   const tvals = mcQs
-    .map(q => ({ id: q.id, topic: q.topic, t: qTimes?.[q.id], correct: chk(q, answers?.[q.id]) === true }))
+    .map(q => ({ id: q.id, topic: q.topic, t: qTimes?.[q.id], correct: verdict(q) === true }))
     .filter(v => v.t > 0 && v.t < 600);
   if (tvals.length < 5) return [];
   const avgTime = Math.round(tvals.reduce((a, v) => a + v.t, 0) / tvals.length);
@@ -61,6 +72,23 @@ function computeSmartInsights(qTimes, answers, questions) {
   return ins.slice(0, 3);
 }
 
+// Besplatni plan nakon predaje: točno ili netočno i službeni odgovor za svaki zadatak.
+function OfficialAnswers({questions,answers,scores,official}){
+  const show=a=>a&&typeof a==="object"?Object.entries(a).filter(([,r])=>r).map(([l,r])=>l+" → "+r).join(" · "):a;
+  return e("details",{open:true,style:{marginBottom:22,border:"1px solid var(--bdr)",borderRadius:"var(--r)",background:"var(--s1)",padding:"12px 16px"}},
+    e("summary",{style:{cursor:"pointer",fontSize:14,fontWeight:700}},"Službeni odgovori"),
+    e("ol",{style:{listStyle:"none",padding:0,margin:"12px 0 0",display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:6}},
+      questions.map((q,i)=>{
+        const ok=scores[q.id]===true;const answered=hasAns(answers[q.id]);
+        return e("li",{key:q.id,style:{fontSize:12.5,lineHeight:1.5,padding:"6px 10px",borderRadius:8,background:"var(--s2)"}},
+          e("strong",{style:{color:ok?"var(--green)":"var(--red)"}},(i+1)+". "+(ok?"✓ Točno":answered?"✗ Netočno":"– Bez odgovora")),
+          official[q.id]&&e("span",{style:{color:"var(--muted)"}}," · službeno "+official[q.id]+(answered&&!ok?", tvoje "+show(answers[q.id]):""))
+        );
+      })
+    )
+  );
+}
+
 const HRV_RESULTS_UPGRADE_URL="/pro?from=hrv-results&plan=standard";
 
 // Zamjena za zaključani dio rezultata. Pravi sadržaj se namjerno uopće ne renderira —
@@ -86,14 +114,24 @@ function LockedResultsBlock({label,note,rows=4,minHeight=150}){
 // Shared accessibility props for interactive divs
 const accBtn={role:"button",tabIndex:0,onKeyDown:ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();ev.currentTarget.click();}}};
 
-function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=false,isPaid=false,userAccess,onPracticeErrors,onStats,onFilter,highlightQid,onOpenSkripta}){
+/** Nacrt ispita bez vlasnika prvo traži odluku učenika (v. lib/discere/draft-owner.js). */
+function Sim(props){
+  const{exam,examMode,userId=null,onExit}=props;
+  return e(UnownedDraft,{
+    storageKey:examMode&&exam?.key?examDraftKey(exam.key):null,userId,onExit,isExpired,
+    find:draft=>isUnownedDraft(draft,userId)&&!!draft.deadline&&(!!draft.pending||!isExpired(draft)),
+    children:()=>e(SimScreen,{...props,userId}),
+  });
+}
+
+function SimScreen({userId,exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=false,isPaid=false,userAccess,onPracticeErrors,onStats,onFilter,highlightQid,onOpenSkripta}){
   if(!exam||!exam.qs) return e("div",{style:{padding:40,textAlign:"center",color:"var(--muted)"}},
     e("div",{style:{fontSize:14,marginBottom:12}},"Ispit nije pronađen."),
     e("button",{className:"btn btn-g",onClick:onExit},"← Natrag")
   );
   const QSX=exam.qs;
   const _lsKey="discere_prog_"+(exam?.key||"x");
-  const _exKey="discere_exam_"+(exam?.key||"x");
+  const _exKey=examDraftKey(exam?.key);
   // Virtualne sesije (dnevni izazov, adaptivni trening, filter, greške, oznake, vlastita
   // pitanja) dijele jedan ključ napretka po tipu, a neke od njih renumeriraju id-eve pitanja
   // (1..N), pa bi spremljeni odgovori sjeli na posve druga pitanja. Zato se takav zapis pri
@@ -102,7 +140,11 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   const[_saved]=useState(()=>{
     if(examMode) return null;
     if(_isVirtual){try{localStorage.removeItem(_lsKey);}catch(e){}return null;}
-    try{return JSON.parse(localStorage.getItem(_lsKey)||"null");}catch{return null;}
+    try{
+      const s=JSON.parse(localStorage.getItem(_lsKey)||"null");
+      // Vježba se ne predaje sama, pa stari zapis bez vlasnika smije ostati; tuđi ne.
+      return isOwnDraft(s,userId)||isUnownedDraft(s,userId)?s:null;
+    }catch{return null;}
   });
   // Ispitni mod ima vlastiti zapis jer uz odgovore nosi i rok (deadline) predaje. Zapisu
   // kojem je rok istekao (napušten ispit) ne smijemo se vratiti — nastavak bi značio secLeft=0
@@ -111,7 +153,9 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     if(!examMode) return null;
     try{
       const s=JSON.parse(localStorage.getItem(_exKey)||"null");
-      if(s&&s.deadline&&computeSecLeft(s.deadline,Date.now())>0) return s;
+      if(!isOwnDraft(s,userId)) return null;
+      // Predaja koja nije potvrđena vrijedi i nakon isteka roka: šalje se ponovno.
+      if(s&&s.deadline&&(s.pending||computeSecLeft(s.deadline,Date.now())>0)) return s;
       localStorage.removeItem(_exKey);
       return null;
     }catch{return null;}
@@ -131,7 +175,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   const[cur,setCur]=useState(_initCur);
   useEffect(()=>{
     if(highlightQid&&exam?.qs){
-      const idx=exam.qs.findIndex(q=>q.id===highlightQid);
+      const idx=exam.qs.findIndex(q=>String(q.id)===String(highlightQid));
       if(idx>=0){setCur(idx);setTimeout(()=>window.scrollTo({top:0,behavior:"smooth"}),100);}
     }
   },[highlightQid]);
@@ -142,22 +186,41 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   const[visited,setVisited]=useState({0:true});
 
   const[done,setDone]=useState(false);
+  // Ishod predaje. Pravi ispit ocjenjuje poslužitelj; vježbe složene od više ispita i
+  // vlastita pitanja nose rješenja, pa se ocjenjuju ovdje istim izračunom (utils/scoring.js).
+  const[outcome,setOutcome]=useState(null);
+  const[submission,setSubmission]=useState(null); // {state:"sending"} | {state:"error",message,retryIn}
+  const _submitting=useRef(false);
+  // Ista predaja (isti odgovori) uvijek nosi isti attemptId, i nakon osvježavanja stranice.
+  const _pending=useRef((examMode?_savedExam:_saved)?.pending||null);
+  const[checks,setChecks]=useState(()=>_saved?.checks||{}); // qid → točno/netočno s poslužitelja
+  const[checkState,setCheckState]=useState(null); // {busy} | {qid,message}
+  /** Je li odgovor točan: true/false, ili null kad odgovora nema ili ishod nije poznat. */
+  function verdict(x){
+    const a=answers[x.id];
+    // Bod priznat svima vrijedi i bez odgovora.
+    if(outcome?.scores[x.id]===true) return true;
+    if(!hasAns(a)) return null;
+    if(outcome) return outcome.scores[x.id]??null;
+    return x.sol?chk(x,a):checks[x.id]??null;
+  }
+  // Prije prve službene predaje vježba nema ni rješenja ni provjeru po zadatku.
+  const awaiting=practice&&!!exam.awaitingSubmission;
+  const isRevealed=x=>done||(!!rev[x?.id]&&(!!x?.sol||checks[x?.id]!==undefined));
   // Autosave napretka (samo u vježbanju)
   useEffect(()=>{
     if(examMode||done) return;
-    const data={cur,curId:QSX[cur]?.id,answers,rev,flag};
+    const data={owner:userId,cur,curId:QSX[cur]?.id,answers,rev,flag,checks,pending:_pending.current};
     lsSave(_lsKey,JSON.stringify(data));
-  },[cur,answers,rev,flag,examMode,done]);
+  },[cur,answers,rev,flag,checks,examMode,done]);
   const[modal,setModal]=useState(false);
   const[showKeys,setShowKeys]=useState(false);
   const[showSimPojmovnik,setShowSimPojmovnik]=useState(false);
   const[confettiFired,setConfettiFired]=useState(false);
   const[displayPct,setDisplayPct]=useState(0);
   useEffect(()=>{
-    if(!done) return;
-    const autoQ2=QSX.filter(q=>q.type==="mc");
-    const cor2=autoQ2.filter(q=>chk(q,answers[q.id])===true).length;
-    const target=autoQ2.length>0?Math.round(cor2/autoQ2.length*100):0;
+    if(!outcome) return;
+    const target=outcome.pct;
     if(target===0){setDisplayPct(0);return;}
     let start=null;const dur=1400;
     function tick(ts){
@@ -170,10 +233,8 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     return()=>cancelAnimationFrame(raf);
   },[done]);
   useEffect(()=>{
-    if(!done||confettiFired) return;
-    const autoQ2=QSX.filter(q=>q.type==="mc");
-    const cor2=autoQ2.filter(q=>chk(q,answers[q.id])===true).length;
-    const pct2=autoQ2.length>0?Math.round(cor2/autoQ2.length*100):0;
+    if(!outcome||confettiFired) return;
+    const pct2=outcome.pct;
     if(pct2<70) return;
     const colors=pct2>=90?["#3ecf6e","#5b9fff","#e8a830","#f0f0f0"]:["#5b9fff","#a78bfa","#e8a830"];
     confetti({particleCount:pct2>=90?180:80,spread:pct2>=90?120:80,origin:{y:.55},colors,scalar:pct2>=90?1.2:1});
@@ -184,11 +245,8 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   },[done,confettiFired]);
   // XP bar fill animation
   useEffect(()=>{
-    if(!done) return;
-    const autoQ2=QSX.filter(q=>q.type==="mc");
-    const cor2=autoQ2.filter(q=>chk(q,answers[q.id])===true).length;
-    const pct2=autoQ2.length>0?Math.round(cor2/autoQ2.length*100):0;
-    const gain=calcXpGain(pct2,autoQ2.length);
+    if(!outcome) return;
+    const gain=outcome.xpGain;
     const oldXP=userData?.xp||0;
     const newXP=oldXP+gain;
     const lvlUp=getLevel(newXP)>getLevel(oldXP);
@@ -208,8 +266,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   const touchStartX=useRef(0);
   const qStart=useRef(Date.now());
 
-  // Timer za ispitni mod — od 2017. ispit traje 100 min, ranije 72 min
-  const examMinutes=exam?.year>=2017?100:72;
+  const examMinutes=blockFor(exam?.key,"test")?.minutes;
   const TOTAL_SEC=examMode?examMinutes*60:null;
   // Rok predaje je apsolutni timestamp da reload (ili zatvaranje kartice) ne resetira ispit.
   const[deadline]=useState(()=>examMode?(_savedExam?.deadline||Date.now()+TOTAL_SEC*1000):null);
@@ -240,7 +297,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   // Autosave ispitnog moda — rok + odgovori, da se F5 ne pretvori u novi ispit.
   useEffect(()=>{
     if(!examMode||done) return;
-    lsSave(_exKey,JSON.stringify({deadline,cur,curId:QSX[cur]?.id,answers,rev,flag}));
+    lsSave(_exKey,JSON.stringify({owner:userId,deadline,cur,curId:QSX[cur]?.id,answers,rev,flag,pending:_pending.current}));
   },[examMode,done,deadline,cur,answers,rev,flag]);
   function fmtTimer(s){const m=Math.floor(s/60);const ss=s%60;return m+":"+(ss<10?"0":"")+ss;}
 
@@ -253,7 +310,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     const srcExam=EXAMS[id.examKey]||exam;
     setBookmarks(prev=>{
       const next={...prev};const key=id.examKey+"__"+id.qid;
-      if(next[key])delete next[key];else next[key]={qid:id.qid,examKey:id.examKey,examLabel:srcExam.year+" "+srcExam.season,q:src.q?.slice(0,80)||""};
+      if(next[key])delete next[key];else next[key]={qid:id.qid,examKey:id.examKey,examLabel:srcExam.year+" "+srcExam.season,topic:src.topic,q:src.q?.slice(0,80)||""};
       try{localStorage.setItem("discere_hrv_bookmarks",JSON.stringify(next))}catch(e){}
       return next;
     });
@@ -261,18 +318,43 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
 
   function recordTime(idx){const elapsed=Math.round((Date.now()-qStart.current)/1000);if(elapsed>0&&elapsed<600)setQTimes(p=>({...p,[QSX[idx]?.id]:elapsed}));qStart.current=Date.now();}
 
+  // Besplatna vježba dobiva samo prva pitanja ispita; iza njih stoji poziv na Standard.
+  const preview=practice&&!isPaid&&!_isVirtual&&QSX.length<=FREE_LIMIT&&(EXAMS[exam.key]?.qCount||0)>QSX.length;
+  const totalQs=preview?EXAMS[exam.key].qCount:QSX.length;
+  const lastIdx=preview?QSX.length:QSX.length-1;
   const q=QSX[cur];
-  const qIdent=qIdentity(q,exam);
-  const isRev=!!rev[q?.id]||done;
+  const isRev=isRevealed(q);
+
+  /** Pokaži ishod jednog zadatka. Bez rješenja u pregledniku točno/netočno kaže poslužitelj. */
+  async function revealQuestion(x){
+    if(x.sol){
+      setRev(p=>({...p,[x.id]:true}));
+      if(x.type==="mc"&&chk(x,answers[x.id])===false) playWrongSound();
+      return;
+    }
+    if(awaiting||checkState?.busy) return;
+    setCheckState({busy:true});
+    try{
+      const res=await submitGrade("hrv",{examKey:exam.key,answers:{[x.id]:answers[x.id]},examMode:false,checkOnly:true,attemptId:newAttemptId()});
+      const ok=res.scores?.[x.id]===true;
+      setChecks(p=>({...p,[x.id]:ok}));
+      setRev(p=>({...p,[x.id]:true}));
+      setCheckState(null);
+      if(!ok) playWrongSound();
+    }catch(err){
+      setCheckState({qid:x.id,message:gradeErrorMessage(err,{reportSavedDraft:false})});
+    }
+  }
   const answeredCount=Object.keys(answers).filter(k=>hasAns(answers[k])).length;
 
   // Keyboard shortcuts
   useEffect(()=>{
-    if(done) return;
+    if(done||submission) return;
     function onKey(ev){
       if(ev.target.tagName==="INPUT"||ev.target.tagName==="TEXTAREA"||ev.target.tagName==="SELECT") return;
       const curQ=QSX[cur];
-      const curIsRev=!!rev[curQ?.id]||done;
+      if(!curQ) return;
+      const curIsRev=isRevealed(curQ);
       if(curQ.type==="mc"&&!curIsRev&&["a","b","c","d"].includes(ev.key.toLowerCase())){
         const idx=["a","b","c","d"].indexOf(ev.key.toLowerCase());
         if(idx<(curQ.opts||[]).length){setAnswers(p=>({...p,[curQ.id]:LL[idx]}));if(practice)setShownAnswers(p=>({...p,[curQ.id]:true}));}
@@ -280,11 +362,11 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
       }
       if(ev.key==="Enter"){
         ev.preventDefault();
-        if(practice&&!curIsRev&&hasAns(answers[curQ.id])){setRev(p=>({...p,[curQ.id]:true}));if(curQ.type==="mc"&&chk(curQ,answers[curQ.id])===false)playWrongSound();}
-        else if(cur<QSX.length-1){recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));}
+        if(practice&&!awaiting&&!curIsRev&&hasAns(answers[curQ.id]))revealQuestion(curQ);
+        else if(cur<lastIdx){recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));}
         return;
       }
-      if(ev.key==="ArrowRight"&&cur<QSX.length-1){ev.preventDefault();recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));return;}
+      if(ev.key==="ArrowRight"&&cur<lastIdx){ev.preventDefault();recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));return;}
       if(ev.key==="ArrowLeft"&&cur>0){ev.preventDefault();recordTime(cur);const nc=cur-1;setCur(nc);setVisited(v=>({...v,[nc]:true}));return;}
       if(!examMode&&(ev.key==="b"||ev.key==="B")){toggleBookmark(curQ);return;}
       if(ev.key==="f"||ev.key==="F"){setFlag(p=>({...p,[curQ.id]:!p[curQ.id]}));return;}
@@ -293,26 +375,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     }
     window.addEventListener("keydown",onKey);
     return()=>window.removeEventListener("keydown",onKey);
-  },[cur,answers,rev,done,QSX,practice,examMode]);
-
-  function getIspitInfo(exam){
-    // Točna bodovna skala prema NCVVO ispitnim katalozima
-    const y=exam?.year||0;
-    const mcPitanja=(exam?.qs||[]).filter(q=>q.type==="mc").length;
-    if(y>=2023) return{mcBod:62,esejBod:30,sazBod:18,ukupno:110,mcPitanja};
-    if(y>=2017) return{mcBod:80,esejBod:60,ukupno:140,mcPitanja};
-    if(y>=2010) return{mcBod:72,esejBod:50,ukupno:122,mcPitanja};
-    return{mcBod:60,esejBod:40,ukupno:100,mcPitanja};
-  }
-
-  function getOcjena(pct){
-    // NCVVO ocjenske granice (aproksimacija — variraju po roku)
-    if(pct>=90) return 5;
-    if(pct>=75) return 4;
-    if(pct>=60) return 3;
-    if(pct>=50) return 2;
-    return 1;
-  }
+  },[cur,answers,rev,done,QSX,practice,examMode,submission,checks,checkState,lastIdx]);
 
   // Percentil se traži tek nakon predaje pravog ispita u ispitnom modu; tiho izostaje
   // ako korisnik nije prijavljen, ruta padne ili je uzorak premalen (n<10 → percentile:null).
@@ -323,32 +386,83 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
       .catch(()=>{});
   }
 
-  function submitExam(){
-    recordTime(cur);
+  // Zapiši nepotvrđenu predaju prije slanja, da je ni pad mreže ni osvježavanje ne izgube.
+  function rememberPending(){
+    const sent=JSON.stringify(answers);
+    if(_pending.current?.answers!==sent) _pending.current={attemptId:newAttemptId(),answers:sent};
+    const draft={owner:userId,cur,curId:QSX[cur]?.id,answers,rev,flag,pending:_pending.current};
+    lsSave(examMode?_exKey:_lsKey,JSON.stringify(examMode?{...draft,deadline}:{...draft,checks}));
+    return _pending.current.attemptId;
+  }
+
+  function finishExam(res,times,attemptId){
     try{localStorage.removeItem(_lsKey);localStorage.removeItem(_exKey);}catch(e){}
+    setSubmission(null);
+    setOutcome(res);
     setDone(true);
-    // Compute score (samo za MC)
-    const autoQ=QSX.filter(q=>q.type==="mc");
-    const cor=autoQ.filter(q=>chk(q,answers[q.id])===true).length;
-    const ispitInfo=getIspitInfo(exam);
-    const pct=autoQ.length>0?Math.round(cor/autoQ.length*100):0;
-    // Bodovi: cor bodova od ispitInfo.mcBod (skalirano)
-    const bodovi=Math.round(cor/Math.max(autoQ.length,1)*ispitInfo.mcBod);
-    const g=getOcjena(pct);
-    const saved=onDone&&onDone({examKey:exam.key,examLabel:exam.year+" "+exam.label,pct,grade:g,cor,total:autoQ.length,bodovi,ispitInfo,answers,qTimes,examMode,qs:QSX,confidenceLog:(()=>{
-      const log={};
-      autoQ.forEach(q=>{
-        if(confidence[q.id]){
-          const key=exam.key+"_"+q.id;
-          log[key]={conf:confidence[q.id],correct:chk(q,answers[q.id])===true,topic:q.topic||"ostalo",date:new Date().toLocaleDateString("hr")};
-        }
-      });
-      return Object.keys(log).length>0?log:null;
-    })()});
-    // Tek kad je rezultat spremljen: prije toga ruta nema s čime usporediti.
-    if(examMode&&!_isVirtual) Promise.resolve(saved).then(ok=>{if(ok) loadPercentile(pct);}).catch(()=>{});
+    const isCorrect=x=>hasAns(answers[x.id])?res.scores[x.id]??null:null;
+    const autoQ=QSX.filter(x=>x.type==="mc");
+    const log={};
+    autoQ.forEach(x=>{
+      if(confidence[x.id]) log[exam.key+"_"+x.id]={conf:confidence[x.id],correct:isCorrect(x)===true,topic:x.topic||"ostalo",date:new Date().toLocaleDateString("hr")};
+    });
+    onDone&&onDone({examKey:exam.key,examLabel:exam.year+" "+exam.label,pct:res.pct,grade:res.grade,cor:res.cor,total:res.total,
+      bodovi:res.bodovi,answers,qTimes:times,examMode,qs:QSX,scores:res.scores,
+      xpGain:res.xpGain,repeated:!!res.repeated,serverSaved:!_isVirtual&&res.serverSaved!==false,attemptId,
+      confidenceLog:Object.keys(log).length>0?log:null});
+    // Percentil postoji tek kad je poslužitelj potvrdio službeni zapis.
+    if(examMode&&!_isVirtual&&!res.repeated&&res.serverSaved!==false) loadPercentile(res.pct);
     window.scrollTo(0,0);
   }
+
+  async function submitExam(){
+    if(_submitting.current||done) return;
+    const elapsed=Math.round((Date.now()-qStart.current)/1000);
+    const times=elapsed>0&&elapsed<600&&QSX[cur]?{...qTimes,[QSX[cur].id]:elapsed}:qTimes;
+    if(_isVirtual){ finishExam(scoreExam(QSX,answers),times,null); return; }
+    _submitting.current=true;
+    setSubmission({state:"sending"});
+    const attemptId=rememberPending();
+    try{
+      const res=await submitGrade("hrv",{examKey:exam.key,answers,qTimes:times,examMode:!!examMode,attemptId,
+        durationSec:examMode?Math.max(0,TOTAL_SEC-computeSecLeft(deadline,Date.now())):null});
+      _submitting.current=false;
+      // Vježba prije prve predaje: samo zbroj, bez pregleda, povijesti i XP-a.
+      if(practice&&res.awaitingSubmission){
+        try{localStorage.removeItem(_lsKey);}catch(e){}
+        _pending.current=null;
+        setDone(true);
+        setSubmission({state:"totals",totals:res});
+        window.scrollTo(0,0);
+        return;
+      }
+      finishExam(res,times,attemptId);
+    }catch(err){
+      _submitting.current=false;
+      const wait=err?.status===429?err.retryAfterSec||0:0;
+      setSubmission({state:"error",rejected:isRejected(err?.status),incomplete:err?.status===422,message:err?.status===422?err.message:gradeErrorMessage(err),retryIn:wait>0&&wait<=GRADE_AUTO_RETRY_MAX_SEC?wait:0});
+    }
+  }
+
+  function discardSubmission(){
+    if(!window.confirm("Odbaciti ovu predaju? Spremljeni odgovori bit će obrisani.")) return;
+    try{localStorage.removeItem(examMode?_exKey:_lsKey);}catch(e){}
+    onExit();
+  }
+
+  // Kratko ograničenje (429): odbroji pa ponovi istu predaju.
+  const _retryIn=submission?.retryIn||0;
+  useEffect(()=>{
+    if(!_retryIn) return;
+    const t=setTimeout(()=>{ if(_retryIn>1) setSubmission(s=>s&&{...s,retryIn:_retryIn-1}); else submitExam(); },1000);
+    return()=>clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[_retryIn]);
+  // Predaja koja prije zatvaranja stranice nije potvrđena šalje se čim se ispit ponovno otvori.
+  useEffect(()=>{
+    if(examMode&&_savedExam?.pending) submitExam();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
 
   // Auto-predaja ispita kad istekne vrijeme (timerDone). Guard `!done` sprječava dvostruku predaju.
   useEffect(()=>{
@@ -356,20 +470,22 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[timerDone,done]);
 
-  if(done){
-    const autoQ=QSX.filter(q=>q.type==="mc");
-    const manQ=QSX.filter(q=>q.type!=="mc");
-    const cor=autoQ.filter(q=>chk(q,answers[q.id])===true).length;
-    const pct=autoQ.length>0?Math.round(cor/autoQ.length*100):0;
-    const ispitInfo=getIspitInfo(exam);
-    const bodovi=Math.round(cor/Math.max(autoQ.length,1)*ispitInfo.mcBod);
-    const g=getOcjena(pct);
+  if(outcome){
+    // Nakon predaje Standard i Pro dobivaju rješenja uz rezultat (outcome.details).
+    const reviewQs=outcome.details?QSX.map(q=>({...q,...outcome.details[q.id]})):QSX;
+    const isAuto=q=>typeof outcome.scores[q.id]==="boolean";
+    const autoQ=reviewQs.filter(isAuto);
+    const manQ=reviewQs.filter(q=>!isAuto(q));
+    const{cor,pct,bodovi,grade:g,xpGain}=outcome;
+    const maxBodovi=getMaxBodovi(exam.key,outcome.total);
+    // Dok granice ili zbroj bodova roka nisu potvrđeni iz knjižice, to mora pisati uz rezultat.
+    const approximate=!isConfirmed(exam.key,"granice");
+    const pointsKnown=isConfirmed(exam.key,"test.points");
     const gc={5:"var(--green)",4:"var(--blue)",3:"var(--gold)",2:"var(--gold)",1:"var(--red)"}[g];
-    const xpGain=calcXpGain(pct,autoQ.length);
-    const wrongAutoQ=autoQ.filter(q=>chk(q,answers[q.id])===false);
+    const wrongAutoQ=autoQ.filter(q=>q.type==="mc"&&verdict(q)===false);
     // Ispitni mod je besplatan; zaključava se samo razrada rezultata.
     const canSeeAnalysis=canSeeHrvAnalysis(userAccess);
-    const canPracticeErrors=canSeeAnalysis&&wrongAutoQ.length>0&&!!onPracticeErrors;
+    const canPracticeErrors=canSeeAnalysis&&wrongAutoQ.length>0&&wrongAutoQ.every(q=>q.sol)&&!!onPracticeErrors;
 
     // ── Grade accent color ──
     const gradeAccent={5:"#3ecf6e",4:"#5b9fff",3:"#e8a830",2:"#f97316",1:"#ef4444"}[g]||"#5b9fff";
@@ -380,7 +496,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
       e("div",{className:"reshero"},
         e("div",{className:"gcirc"+(g>=4?" pulsing":""),style:{borderColor:gc,color:gc}},
           e("div",{className:"gnum"},g),
-          e("div",{className:"glbl"},"ocjena testa")),
+          e("div",{className:"glbl"},approximate?"okvirna ocjena":"ocjena testa")),
         e("h2",{style:{color:g>=4?"var(--green)":g===3?"var(--gold)":g===2?"#f97316":"var(--red)"}},
           g===5?"Savrseno!":g===4?"Izvrsno!":g===3?"Dobar rezultat!":g===2?"Polozeno — ima napretka":"Za ponavljanje"),
         e("p",{style:{color:"var(--muted)",fontSize:14}},exam.year+" — "+(exam.season==="ljeto"?"Ljetni":exam.season==="zima"?"Zimski":"Jesenski")+" rok",exam.razina&&e("span",{style:{marginLeft:8,fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:99,background:exam.razina==="A"?"var(--gold-d)":"var(--blue-d)",color:exam.razina==="A"?"var(--gold)":"var(--blue)"}},"Razina "+exam.razina)),
@@ -389,14 +505,18 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
           background:"var(--s2)",border:"1px solid var(--bdr)",borderRadius:99,
           padding:"5px 16px",fontSize:12}},
           e("span",{style:{color:"var(--muted)"}},"Bodovi (test):"),
-          e("span",{style:{fontWeight:700,color:gc}},bodovi+" / "+ispitInfo.mcBod),
-          e("span",{style:{color:"var(--muted)",fontSize:11}},"("+cor+" točnih od "+autoQ.length+" pitanja)")
+          e("span",{style:{fontWeight:700,color:gc}},bodovi+" / "+maxBodovi),
+          e("span",{style:{color:"var(--muted)",fontSize:11}},"("+cor+" točnih od "+outcome.total+")")
         ),
+        !_isVirtual&&(approximate||!pointsKnown)&&e("p",{style:{color:"var(--muted)",fontSize:12,marginTop:8,lineHeight:1.5}},
+          [!pointsKnown&&"Bodovi su okvirni: svaki točan odgovor nosi jedan bod.",approximate&&"Ocjena je okvirna jer službene granice za ovaj rok nisu potvrđene."].filter(Boolean).join(" ")),
         percentile!==null&&e("p",{style:{color:"var(--muted)",fontSize:12.5,marginTop:8}},
           "Bolji/a od "+percentile+" % maturanata koji su rješavali ovaj ispit"),
       ),
+      outcome.repeated&&e("p",{role:"status",style:{background:"var(--blue-d)",border:"1px solid var(--bdr)",borderRadius:"var(--r)",padding:"12px 16px",marginBottom:12,fontSize:13,lineHeight:1.6}},
+        "Ovaj si ispit već predao/la, pa se ovo računa kao vježba. Prvi službeni rezultat i percentil ostaju isti, bez dodatnog XP-a."),
       /* ── XP bar ── */
-      e("div",{style:{background:"var(--s1)",border:"1px solid var(--bdr)",borderRadius:"var(--rr)",overflow:"hidden",padding:"14px 18px 10px",marginBottom:12}},
+      !outcome.repeated&&e("div",{style:{background:"var(--s1)",border:"1px solid var(--bdr)",borderRadius:"var(--rr)",overflow:"hidden",padding:"14px 18px 10px",marginBottom:12}},
         e("div",{style:{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",marginBottom:12}},
           e("div",{style:{background:"rgba(251,191,36,.12)",border:"1px solid rgba(251,191,36,.25)",borderRadius:10,padding:"6px 12px",display:"flex",alignItems:"center",gap:8}},
             e("span",{style:{fontSize:16}},"\u2b50"),
@@ -423,7 +543,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
       e(ShareStoryCard,{
         score:pct,
         correct:cor,
-        total:autoQ.length,
+        total:outcome.total,
         percentile,
         label:"Hrvatski jezik \u2014 test \u2014 "+rok,
         accentColor:gradeAccent,
@@ -433,13 +553,13 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
 
       e("div",{className:"stats"},
         e("div",{className:"stat"},e("div",{className:"statn",style:{color:gc}},pct+"%"),e("div",{className:"statl"},"Točnost")),
-        e("div",{className:"stat"},e("div",{className:"statn"},cor+"/"+autoQ.length),e("div",{className:"statl"},"MC točnih")),
-        e("div",{className:"stat"},e("div",{className:"statn",style:{color:gc}},bodovi+"/"+ispitInfo.mcBod),e("div",{className:"statl"},"Bodovi (test)")),
+        e("div",{className:"stat"},e("div",{className:"statn"},cor+"/"+outcome.total),e("div",{className:"statl"},"MC točnih")),
+        e("div",{className:"stat"},e("div",{className:"statn",style:{color:gc}},bodovi+"/"+maxBodovi),e("div",{className:"statl"},"Bodovi (test)")),
         e("div",{className:"stat"},e("div",{className:"statn"},manQ.length),e("div",{className:"statl"},"Esej/SA/Sažetak")),
       ),      /* Smart Insights */
       !canSeeAnalysis&&e(LockedResultsBlock,{label:"Tvoja analiza",rows:3,minHeight:140}),
       canSeeAnalysis&&(()=>{
-        const ins=computeSmartInsights(qTimes,answers,QSX);
+        const ins=computeSmartInsights(qTimes,QSX,verdict);
         if(!ins||ins.length===0) return null;
         return e("div",{className:"smart-insights"},
           e("div",{className:"si-header"},e("span",{className:"si-header-ico"},"\ud83d\udca1"),"Tvoja analiza"),
@@ -452,8 +572,9 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
         );
       })(),      canSeeAnalysis&&manQ.length>0&&e("div",{style:{background:"var(--gold-d)",border:"1px solid var(--gold-b)",borderRadius:"var(--r)",padding:"12px 16px",marginBottom:22,fontSize:13,color:"var(--gold)"}},
         "✏️ "+manQ.length+" otvorenih pitanja (esej, kratki odgovor, sažetak) — provjeri referentne odgovore ispod."),
+      !canSeeAnalysis&&outcome.officialAnswers&&e(OfficialAnswers,{questions:QSX,answers,scores:outcome.scores,official:outcome.officialAnswers}),
       !canSeeAnalysis&&e(LockedResultsBlock,{label:"Pregled pitanja",rows:5,minHeight:200,
-        note:"Točni odgovori, obrazloženja i poveznice na skripte dostupni su od Standard plana."}),
+        note:"Obrazloženja, analiza i poveznice na skripte dostupni su od Standard plana."}),
       canSeeAnalysis&&e("div",{
         style:{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10,
           padding:"10px 14px",background:"var(--s2)",borderRadius:"var(--r)",cursor:"pointer",
@@ -479,14 +600,14 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
           )
         )
       ),
-      canSeeAnalysis&&revOpen&&e("div",{className:"revlist"},QSX.filter(q=>{
+      canSeeAnalysis&&revOpen&&e("div",{className:"revlist"},reviewQs.filter(q=>{
         if(revFilter==="sve") return true;
-        const isM=q.type!=="mc";
+        const isM=!isAuto(q);
         if(isM) return revFilter==="sve";
-        const a=answers[q.id];const ok=chk(q,a);
+        const ok=verdict(q);
         return revFilter==="tocni"?ok===true:ok!==true;
       }).map((q,i)=>{
-        const isM=q.type!=="mc";const a=answers[q.id];const ok=isM?null:chk(q,a);
+        const isM=!isAuto(q);const a=answers[q.id];const ok=isM?null:verdict(q);const part=outcome.parts?.[q.id];
         const cls=isM?"rman":ok===true?"rok":"rbad";
         return e("div",{key:q.id,className:"revitem "+cls},
           e("div",{style:{display:"flex",gap:12,alignItems:"flex-start"}},
@@ -497,7 +618,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
                 e("span",{style:{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,
                   background:isM?"rgba(251,191,36,.12)":ok?"rgba(52,212,122,.1)":"rgba(248,113,113,.1)",
                   color:isM?"var(--gold)":ok?"var(--green)":"var(--red)"}},
-                  isM?"Otvoreno":ok?"Točno":"Netočno"),
+                  (isM?"Otvoreno":ok?"Točno":"Netočno")+(part?" · "+part.correct+"/"+part.total:"")),
                 q.topic&&e("span",{className:"topic-tag",style:{fontSize:10}},TOPIC_LABELS[q.topic]||q.topic),
                 qTimes[q.id]&&e("span",{style:{fontSize:10,color:"var(--muted)",background:"var(--s3)",padding:"1px 6px",borderRadius:4}},qTimes[q.id]+"s"),
                 /* Lektira → skripta: detaljna obrada djela na koje se pitanje odnosi.
@@ -514,7 +635,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
               e("div",{style:{fontSize:13,lineHeight:1.65,marginBottom:8,fontWeight:500}},q.q),
               q.type==="mc"&&q.opts&&e("div",{style:{display:"flex",flexDirection:"column",gap:4,marginBottom:8}},
                 q.opts.map((opt,j)=>{
-                  const isCorrect=LL[j]===q.sol.cl;
+                  const isCorrect=q.sol?LL[j]===q.sol.cl:LL[j]===a&&ok===true;
                   const isChosen=LL[j]===a;
                   if(!isCorrect&&!isChosen) return null;
                   const isWrong=isChosen&&!isCorrect;
@@ -534,9 +655,9 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
                 fontSize:12,color:"var(--muted)",lineHeight:1.65,
                 background:"var(--s2)",borderRadius:8,padding:"8px 12px",marginTop:4
               }},e("span",{style:{fontWeight:700,marginRight:5}},"💡"),q.exp),
-              isM&&e("div",{style:{fontSize:12,color:"var(--muted)",marginTop:6,lineHeight:1.6,background:"rgba(251,191,36,.06)",borderRadius:8,padding:"7px 12px"}},
+              (isM||q.type==="mat")&&(q.sol||q.type!=="mat")&&e("div",{style:{fontSize:12,color:"var(--muted)",marginTop:6,lineHeight:1.6,background:"rgba(251,191,36,.06)",borderRadius:8,padding:"7px 12px"}},
                 e("span",{style:{fontWeight:700,color:"var(--gold)",marginRight:5}},"✅"),
-                (q.sol?.ans||q.sol?.ex||"").slice(0,200)
+                (q.sol?.pairs?q.sol.pairs.map(p=>p.l+" → "+p.r).join(" · "):q.sol?.ans||q.sol?.ex||"").slice(0,400)
               )
             )
           )
@@ -552,7 +673,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
         const nextExamKey=(()=>{
           const yr=exam.year; const razina=exam.razina||"B";
           const candidates=Object.values(EXAMS).filter(ex=>
-            ex.year>yr && ex.qs?.length>0 &&
+            ex.year>yr && ex.qCount>0 &&
             (ex.season==="ljeto"||ex.season===exam.season) &&
             (ex.razina===razina||ex.jedinstven)
           ).sort((a,b)=>a.year-b.year);
@@ -604,7 +725,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
         /* ── Strategy Coach ── */
         !canSeeAnalysis&&e(LockedResultsBlock,{label:"Strategijski savjeti",rows:3,minHeight:150}),
         canSeeAnalysis&&(()=>{
-          const tips=generateStrategyTips({qTimes,answers,questions:QSX,pct,grade:g,examMode});
+          const tips=generateStrategyTips({qTimes,answers,questions:QSX,pct,grade:g,examMode,isWrong:q=>verdict(q)!==true});
           if(!tips||tips.length===0) return null;
           return e("div",{className:"strat-coach"},
             e("div",{className:"strat-header"},
@@ -639,16 +760,33 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
   const hasSavedProgress=!examMode&&!done&&_saved&&_saved.cur>0;
   const hasExamResume=examMode&&!done&&!!_savedExam;
 
-  const isSazOrEs=q?.type==="es"||q?.type==="saz";
-  if(!q) return e("div",{style:{padding:40,textAlign:"center",color:"var(--muted)"}},
-    e("div",{style:{fontSize:14,marginBottom:12}},"Pitanje nije pronađeno."),
-    e("button",{className:"btn btn-g",onClick:onExit},"← Natrag")
+  if(submission?.state==="totals"){
+    const t=submission.totals;
+    return e("div",{role:"status",style:{maxWidth:520,margin:"80px auto",padding:"0 20px",textAlign:"center"}},
+      e("h2",{style:{fontFamily:"var(--fh)",fontSize:22,marginBottom:8}},"Vježba je završena"),
+      Number.isFinite(t.pct)&&e("p",{style:{fontSize:18,fontWeight:700,marginBottom:8}},
+        "Ocjena "+t.grade+" · "+t.pct+" % · "+t.cor+" od "+t.total+" točno"),
+      e("p",{style:{color:"var(--muted)",fontSize:14,lineHeight:1.6,marginBottom:20}},
+        "Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita. Ova vježba ne ulazi u povijest i ne donosi XP."),
+      e("button",{className:"btn btn-gold",onClick:onExit},"← Na početak"));
+  }
+
+  if(submission) return e("div",{role:"status","aria-live":"polite",style:{maxWidth:520,margin:"80px auto",padding:"0 20px",textAlign:"center"}},
+    e("h2",{style:{fontFamily:"var(--fh)",fontSize:22,marginBottom:8}},submission.state==="sending"?"Predajem ispit…":submission.incomplete?"Odgovori na sve zadatke":"Predaja još nije potvrđena"),
+    e("p",{style:{color:"var(--muted)",fontSize:14,lineHeight:1.6,marginBottom:20}},
+      submission.state==="sending"?"Ocjenjujem odgovore. Ovo traje nekoliko sekundi.":submission.message),
+    submission.state==="error"&&e("div",{style:{display:"flex",gap:10,justifyContent:"center",flexWrap:"wrap"}},
+      e("button",{className:"btn btn-g",onClick:onExit},"← Na početak"),
+      practice&&e("button",{className:"btn btn-g",onClick:()=>setSubmission(null)},"Natrag na zadatke"),
+      submission.rejected&&e("button",{className:"btn btn-red",onClick:discardSubmission},"Odbaci predaju"),
+      !submission.incomplete&&e("button",{className:"btn btn-gold",onClick:submitExam},submission.retryIn>0?"Ponovni pokušaj za "+submission.retryIn+" s":"Pokušaj ponovno")
+    )
   );
 
   // ── Paywall gate — free users see first FREE_LIMIT questions only (practice mode) ──
-  if (!isPaid && !examMode && !done && cur >= FREE_LIMIT && !isHrvFreePracticeExam(exam?.key)) {
+  if (!isPaid && !examMode && !done && cur >= FREE_LIMIT) {
     const _pqsMC = QSX.filter(q=>q.type==="mc").slice(0,FREE_LIMIT);
-    const _pCor  = _pqsMC.filter(q=>chk(q,answers[q.id])===true).length;
+    const _pCor  = _pqsMC.filter(q=>verdict(q)===true).length;
     const _pPct  = _pqsMC.length>0 ? Math.round(_pCor/_pqsMC.length*100) : 0;
 
     return e("div",{style:{maxWidth:800,margin:"0 auto",padding:"32px 20px"}},
@@ -657,7 +795,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
         e("button",{className:"btn btn-g",style:{fontSize:13,padding:"6px 12px"},onClick:onExit},"← Natrag"),
         e("span",{className:"ntitle"},"Vje\u017ebanje"),
         e("span",{className:"nsp"}),
-        e("span",{className:"nbadge"},(cur+1)+"/"+QSX.length)
+        e("span",{className:"nbadge"},(cur+1)+"/"+totalQs)
       ),
       /* Gate card */
       e("div",{style:{
@@ -693,7 +831,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
             )
           ),
           /* Mini feedback */
-          e("div",{style:{display:"flex",gap:8,marginBottom:20,animation:"up .45s .1s cubic-bezier(.16,1,.3,1) both"}},
+          !awaiting&&e("div",{style:{display:"flex",gap:8,marginBottom:20,animation:"up .45s .1s cubic-bezier(.16,1,.3,1) both"}},
             e("div",{style:{flex:1,background:"rgba(62,207,110,.08)",border:"1px solid rgba(62,207,110,.2)",borderRadius:12,padding:"11px 14px"}},
               e("div",{style:{fontSize:10,color:"var(--muted)",marginBottom:4,letterSpacing:".06em",textTransform:"uppercase",fontWeight:700}},"\u2714 To\u010dno"),
               e("div",{style:{fontFamily:"var(--fh)",fontWeight:900,fontSize:24,color:"var(--green)",lineHeight:1}},
@@ -756,6 +894,11 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
       )
     );
   }
+
+  if(!q) return e("div",{style:{padding:40,textAlign:"center",color:"var(--muted)"}},
+    e("div",{style:{fontSize:14,marginBottom:12}},"Pitanje nije pronađeno."),
+    e("button",{className:"btn btn-g",onClick:onExit},"← Natrag")
+  );
 
   const answerText=answers[q.id]||"";
 
@@ -856,7 +999,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
           )
         );
       })(),
-      e("span",{style:{fontSize:12,color:"var(--muted)",marginLeft:4}},answeredCount+"/"+QSX.length)
+      e("span",{style:{fontSize:12,color:"var(--muted)",marginLeft:4}},answeredCount+"/"+totalQs)
     ),
     (hasSavedProgress||hasExamResume)&&cur===_initCur&&e("div",{style:{
       maxWidth:1080,margin:"0 auto",padding:"8px 20px 0"
@@ -873,16 +1016,16 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
     ),
     e("div",{className:"exam-layout"},
       e("div",null,
-        e("div",{className:"prog"},e("div",{className:"progbar",style:{width:((cur+1)/QSX.length*100)+"%"}})),
+        e("div",{className:"prog"},e("div",{className:"progbar",style:{width:((cur+1)/totalQs*100)+"%"}})),
         e("div",{className:"qcard",
           onTouchStart:ev=>{touchStartX.current=ev.touches[0].clientX;},
           onTouchEnd:ev=>{
             const dx=ev.changedTouches[0].clientX-touchStartX.current;
             if(dx>50&&cur>0){recordTime(cur);const nc=cur-1;setCur(nc);setVisited(v=>({...v,[nc]:true}));}
-            else if(dx<-50&&cur<QSX.length-1){recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));}
+            else if(dx<-50&&cur<lastIdx){recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));}
           }},
           e("div",{className:"qmeta"},
-            e("span",{className:"qnum"},"Pit. "+(cur+1)+" / "+QSX.length),
+            e("span",{className:"qnum"},"Pit. "+(cur+1)+" / "+totalQs),
             e("span",{className:"qbadge b-"+q.type},TLBL[q.type]||q.type),
             !examMode&&q.topic&&e("span",{className:"topic-tag"},TOPIC_LABELS[q.topic]||q.topic),
             e("button",{className:"qflag"+(flag[q.id]?" on":""),onClick:()=>setFlag(p=>({...p,[q.id]:!p[q.id]})),title:"Označi pitanje"},flag[q.id]?"🚩 Označeno":"🚩 Označi"),
@@ -894,16 +1037,16 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
           q.type==="mc"&&e("div",{className:"opts"},
             (q.opts||[]).map((opt,i)=>{
               const L=LL[i];const sel=answers[q.id]===L;
-              const ok=isRev&&L===q.sol.cl;const bad=isRev&&sel&&L!==q.sol.cl;
+              const ok=isRev&&(q.sol?L===q.sol.cl:sel&&verdict(q)===true);const bad=isRev&&sel&&!ok;
               return e("div",{...accBtn,key:i,className:"opt"+(sel&&!isRev?" sel":"")+(ok?" ok":"")+(bad?" bad":""),
-                onClick:()=>{if(!isRev){setAnswers(p=>({...p,[q.id]:L}));if(practice){setShownAnswers(p=>({...p,[q.id]:true}));if(L!==q.sol?.cl)playWrongSound();}}}},
+                onClick:()=>{if(!isRev){setAnswers(p=>({...p,[q.id]:L}));if(practice&&q.sol){setShownAnswers(p=>({...p,[q.id]:true}));if(L!==q.sol.cl)playWrongSound();}}}},
                 e("div",{className:"optl"},L),
                 e("div",{className:"optt"},opt));
             })
           ),
           /* MAT */
           q.type==="mat"&&e("div",null,
-            e(MatQ,{q,a:answers[q.id],setA:(v)=>setAnswers(p=>({...p,[q.id]:v})),rev:isRev}),
+            e(MatQ,{q,a:answers[q.id],setA:(v)=>setAnswers(p=>({...p,[q.id]:v})),rev:isRev,verdict:verdict(q)}),
             isRev&&q.exp&&e("div",{className:"fb info",style:{marginTop:12}},
               e("div",{className:"fbtitle"},"📖 Obrazloženje:"),
               e("div",{className:"fbtext"},q.exp))
@@ -938,7 +1081,15 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
             e(EssayGrader,{q,answer:answerText,isPro,onPaywall})
           ),
           /* Answer helper za MC */
-          q.type==="mc"&&(practice||isRev)&&e(AnswerHelper,{q,examKey:qIdent.examKey,qid:qIdent.qid,show:isRev||!!shownAnswers[q.id],autoExpand:isRev,onToggle:()=>setShownAnswers(p=>({...p,[q.id]:true}))}),
+          q.type==="mc"&&q.sol&&(practice||isRev)&&e(AnswerHelper,{q,show:isRev||!!shownAnswers[q.id],autoExpand:isRev,onToggle:()=>setShownAnswers(p=>({...p,[q.id]:true}))}),
+          awaiting&&e("div",{className:"fb info",role:"note"},
+            e("div",{className:"fbtext"},"Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita.")),
+          /* Besplatna vježba nakon predaje: samo točno ili netočno */
+          !q.sol&&practice&&isRev&&e("div",{className:"fb info",role:"status"},
+            e("div",{className:"fbtitle"},verdict(q)?"✓ Točno":"✗ Netočno"),
+            e("div",{className:"fbtext"},"Obrazloženja dolaze sa Standard planom.")
+          ),
+          checkState?.qid===q.id&&e("div",{className:"fb info",role:"alert"},e("div",{className:"fbtext"},checkState.message)),
           /* Confidence prompt — after MC reveal in practice */
           q.type==="mc"&&practice&&isRev&&!confidence[q.id]&&e("div",{className:"conf-prompt"},
             e("span",{className:"conf-label"},"Koliko si siguran/na u odgovor?"),
@@ -953,9 +1104,9 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
           ),
           e("div",{className:"qnav"},
             e("button",{className:"btn btn-g",disabled:cur===0,onClick:()=>{recordTime(cur);const nc=cur-1;setCur(nc);setVisited(v=>({...v,[nc]:true}));}},"← Prethodno"),
-            practice&&(q.type==="mc"||q.type==="mat")&&!isRev&&hasAns(answers[q.id])&&
-              e("button",{className:"btn btn-chk",onClick:()=>setRev(p=>({...p,[q.id]:true}))},"Provjeri"),
-            cur<QSX.length-1
+            practice&&!awaiting&&(q.type==="mc"||q.type==="mat")&&!isRev&&hasAns(answers[q.id])&&
+              e("button",{className:"btn btn-chk",disabled:!!checkState?.busy,onClick:()=>revealQuestion(q)},checkState?.busy?"Provjeravam…":"Provjeri"),
+            cur<lastIdx
               ?e("button",{className:"btn btn-gold",onClick:()=>{recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));}},"Sljedeće →")
               :e("button",{className:"btn btn-gold",onClick:submitExam},"Završi ispit ✓")
           )
@@ -966,8 +1117,8 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
           e("div",{className:"sbtitle"},"Pitanja"),
           e("div",{className:"qgrid"},
             QSX.map((qi,i)=>{
-              const a=answers[qi.id];const isC=cur===i;const rv=rev[qi.id]||done;
-              const ok=rv&&chk(qi,a)===true;const bad=rv&&chk(qi,a)===false;
+              const a=answers[qi.id];const isC=cur===i;const rv=isRevealed(qi);
+              const ok=rv&&verdict(qi)===true;const bad=rv&&verdict(qi)===false;
               const man=rv&&(qi.type!=="mc");
               let cls=isC?"cur":ok?"cok":bad?"cbad":man?"cman":hasAns(a)?"ans":flag[qi.id]?"flag":"";
               return e("div",{...accBtn,key:i,className:"qdot "+cls,onClick:()=>{recordTime(cur);setCur(i);setVisited(v=>({...v,[i]:true}));}},i+1);
@@ -977,7 +1128,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
         e("div",{className:"sbcard"},
           e("div",{className:"sbtitle"},"Napredak"),
           e("div",{style:{fontSize:13,color:"var(--muted)",lineHeight:1.8}},
-            e("div",null,"📝 Odgovoreno: ",e("strong",null,answeredCount+"/"+QSX.length)),
+            e("div",null,"📝 Odgovoreno: ",e("strong",null,answeredCount+"/"+totalQs)),
             e("div",null,"🚩 Označeno: ",e("strong",null,Object.values(flag).filter(Boolean).length)),
             e("div",null,"🔖 Spremljeno: ",e("strong",null,QSX.filter(qq=>bookmarks[bmKeyOf(qq)]).length))
           ),
@@ -994,10 +1145,10 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
         "aria-label":"Prethodno pitanje"},"←"),
       e("button",{...accBtn,className:"mob-nav-center",onClick:()=>setMobGrid(g=>!g),
         "aria-label":"Otvori prikaz pitanja","aria-expanded":mobGrid},
-        e("span",{className:"mob-nav-pos"},(cur+1)+"/"+QSX.length),
+        e("span",{className:"mob-nav-pos"},(cur+1)+"/"+totalQs),
         e("span",{className:"mob-nav-sub"},answeredCount+" odg. ⊞")
       ),
-      cur<QSX.length-1
+      cur<lastIdx
         ?e("button",{className:"mob-nav-btn",
             onClick:()=>{recordTime(cur);const nc=cur+1;setCur(nc);setVisited(v=>({...v,[nc]:true}));},
             "aria-label":"Sljedeće pitanje"},"→")
@@ -1009,13 +1160,13 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
         e("div",{className:"mob-sheet-handle"}),
         e("div",{className:"mob-sheet-head"},
           e("span",{style:{fontWeight:700,fontSize:15}},"Pitanja"),
-          e("span",{style:{marginLeft:"auto",fontSize:12,color:"var(--muted)"}},answeredCount+"/"+QSX.length+" odgovoreno"),
+          e("span",{style:{marginLeft:"auto",fontSize:12,color:"var(--muted)"}},answeredCount+"/"+totalQs+" odgovoreno"),
           e("button",{className:"mob-sheet-close",onClick:()=>setMobGrid(false),"aria-label":"Zatvori"},"×")
         ),
         e("div",{className:"qgrid mob-sheet-grid"},
           QSX.map((qi,i)=>{
-            const a=answers[qi.id];const isC=cur===i;const rv=rev[qi.id]||done;
-            const ok=rv&&chk(qi,a)===true;const bad=rv&&chk(qi,a)===false;
+            const a=answers[qi.id];const isC=cur===i;const rv=isRevealed(qi);
+            const ok=rv&&verdict(qi)===true;const bad=rv&&verdict(qi)===false;
             const man=rv&&(qi.type!=="mc");
             let cls=isC?"cur":ok?"cok":bad?"cbad":man?"cman":hasAns(a)?"ans":flag[qi.id]?"flag":"";
             return e("div",{...accBtn,key:i,className:"qdot "+cls,

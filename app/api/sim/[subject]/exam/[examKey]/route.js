@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
-import { officialResult } from '@/lib/exam-secrets/official-result'
+import { OFFICIAL_SUBJECTS, officialResult } from '@/lib/exam-secrets/official-result'
 import { asKeySet, getAdapter } from '@/lib/exam-secrets/registry'
 import { mergeSecretsWithAllowance, countLeavesIn, stripQuestions } from '@/lib/exam-secrets'
 import { UNLIMITED, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
@@ -105,7 +105,7 @@ export async function GET(request, { params } = {}) {
   let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
   let keys = 'none'
   let awaitingSubmission = false
-  if (mode === 'practice' && ['eng', 'soc'].includes(subject)) {
+  if (mode === 'practice' && OFFICIAL_SUBJECTS.includes(subject)) {
     const allowed = asKeySet(adapter.allowedExamKeys(tier))
     const permitted = paid && (allowed === null || allowed.has(examKey))
     // Rješenja u vježbi tek nakon prve predaje ovog ispita, na svim planovima.

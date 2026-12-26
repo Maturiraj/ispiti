@@ -8,8 +8,8 @@ function ProPaywallModal({feature,onClose}){
     esej:{
       icon:"✍️",
       title:"AI ocjenjivanje eseja",
-      desc:"Dobij detaljnu ocjenu po NCVVO kriterijima A–E s konkretnim savjetima za poboljšanje.",
-      bullets:["Ocjena po svakom kriteriju (A–E)","Što je dobro, što poboljšati","Zaključni komentar profesora"]
+      desc:"Dobij AI procjenu eseja s konkretnim savjetima za poboljšanje. To nije službena ocjena.",
+      bullets:["Sadržaj, kompozicija, stil i jezik zasebno","Što je dobro, što poboljšati","Zaključni komentar profesora"]
     },
     sazetak:{
       icon:"📝",
@@ -914,7 +914,7 @@ function DisclaimerModal({onClose}){
       e("div",{className:"dm-section"},
         e("p",null,
           e("strong",null,"Što simulator nudi: "),
-          "ispitni mod s timerom, vježbanje s trenutnim povratnim informacijama, vježbanje po temi i težini, školski esej (160 min) s AI ocjenjivanjem, sažetak teksta (80 min) s AI ocjenjivanjem, praćenje grešaka, sustav spremanja pitanja, XP i streak sustav."
+          "ispitni mod s timerom, vježbanje s trenutnim povratnim informacijama, vježbanje po temi i težini, školski esej s AI ocjenjivanjem, sažetak teksta s AI ocjenjivanjem, praćenje grešaka, sustav spremanja pitanja, XP i streak sustav."
         ),
         e("p",null,
           e("strong",null,"Ispitna pitanja "),

@@ -93,6 +93,39 @@ Jedinstveni indeks dopušta jedan takav ispit po učeniku, predmetu i roku. Pono
 iste predaje (isti `attemptId` i isti odgovori) vraća izvorni rezultat. Svaka druga predaja istog
 ispita ocjenjuje se kao vježba (`repeated`), bez novog zapisa i bez XP-a.
 
+**Nacrt na uređaju** nosi `owner`, id prijavljenog učenika, jer je prva predaja jedina službena.
+Tuđi nacrt se ne vraća i ne predaje. Nacrt bez vlasnika (stariji zapis) ne predaje se sam: učenik
+prvo potvrđuje da su odgovori njegovi. Predaju koju je ruta trajno odbila (4xx osim 401 i 429)
+učenik može odbaciti; u ostalim slučajevima nacrt ostaje.
+
+**Bod svima.** Zadatke za koje je NCVVO bod priznao svim pristupnicima navodi
+`lib/exam-secrets/awarded.js`. Poslužitelj ih boduje kao točne i bez odgovora, a učenik nakon
+predaje uz njih vidi kratku napomenu. Njegov spremljeni odgovor ostaje nepromijenjen.
+
+**Hrvatski: bodovi i trajanje.** Trajanje, bodove i granice ocjena svakog roka navodi samo
+`app/discere/hrvatski/simulator/data/rokovi.json`. Vrijednost s popisa `nepotvrdeno` još nije
+provjerena u knjižici tog roka, pa uz nju na ekranu piše da je okvirna. Dok zbroj bodova testa nije
+potvrđen, rezultat je broj točnih čestica. Trajanja su očitana iz javnih knjižica NCVVO-a skriptom
+`scripts/qa/hrv-rokovi-iz-knjizica.py`; `izvor` čuva poveznice. Povezivanje nosi bod po paru, a zadatak bez ključa ne ulazi ni u
+bodove ni u najveći zbroj.
+
+**Esej i sažetak.** Učenik šalje tekst na `POST /api/sim/hrv/essay/<ključ>`. Uz predani tekst
+Standard dobiva model-ključ, a Pro i AI ocjenu. Uputu i kriterije slaže poslužitelj i oni ne izlaze.
+Tekst se ne sprema, a AI ocjena je procjena i ne zbraja se s testom.
+
+**Ista predaja** (isti pokušaj i odgovori) vraća spremljeni zbroj i `question_results` iz službenog
+zapisa, i kad je ključ u međuvremenu ispravljen.
+
+**Otvoreno, nije dio ove izmjene:** AI objašnjenja uz pojedino pitanje samo za Pro (`ispiti#9`);
+početak ispita i rok predaje na poslužitelju, u zajedničkoj mehanici za sve predmete. Do tada rok
+drži preglednik.
+
+**Ponovni izračun.** `lib/exam-secrets/rescore.js` iz spremljenih odgovora računa novi rezultat kad
+se ključ ispravi i vraća samo zapise koji se mijenjaju. Ne piše u bazu. Za primjenu treba migracija:
+`exam_version text` (verzija ključa pri bodovanju), `rescored_at timestamptz` i
+`original_result jsonb` (prvi `pct`, `grade`, `correct` i `total`). Zapis mijenja samo poslužitelj,
+a učenik dobiva obavijest. Odgovori, XP i vrijeme predaje ostaju isti.
+
 **Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva
 samo ocjenu i bodove, bez rezultata po zadatku i službenih odgovora, i ne sprema se, pa u
 percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog
@@ -100,8 +133,8 @@ zapisa ima `no-store`.
 
 Odgovori svih ruta imaju `Cache-Control: private, no-store` i `Vary: Cookie`. Potrebne su
 migracije `20260922000001`, `20260922010000` i `attempt_record` iz modula `server`.
-Hrvatski i matematika dobivaju ista pravila kad prijeđu na zajedničke rute (odjeljak 8). Do tada
-njihove rezultate upisuje preglednik, pa se percentil za njih ne prikazuje. Pokusna biologija je
+Matematika dobiva ista pravila kad prijeđe na zajedničke rute (odjeljak 8). Do tada njezine
+rezultate upisuje preglednik, pa se percentil za nju ne prikazuje. Pokusna biologija je
 izuzeta i ista pravila dobiva prije objave.
 
 Sljedeće bilješke opisuju ranije faze. U slučaju razlike primjenjuje se odjeljak 5.
@@ -205,7 +238,7 @@ ključeve u javni payload.
 | Predmet | Status | Javni payload | Tajni store |
 | --- | --- | --- | --- |
 | engleski (`eng`) | **migriran** (Faza 1) | `content/eng/exams/<examKey>.json` | `lib/data/eng/secrets/<examKey>.json` |
-| hrvatski (`hrv`) | nije migriran | statički uvoz u `HrvatskiSimulator.jsx` | — |
+| hrvatski (`hrv`) | **migriran** | `lib/exam-secrets/subjects/hrv.js`, iz izvora na poslužitelju | isti izvor: `app/discere/hrvatski/simulator/data/` |
 | matematika (`mat`) | nije migriran | `content/simulator/mat/exams/*.mjs` (uz `qImages`) | — |
 | sociologija (`soc`) | **migriran** (Faza 2) | `content/soc/exams/<examKey>.json` | `lib/data/soc/secrets/<examKey>.json` |
 
@@ -403,6 +436,31 @@ Mrežni pozivi imaju strop (`AbortSignal.timeout`: 20 s za dohvat ispita, 30 s z
 Bez njega `fetch` nad vezom koja nestane bez RST-a nikad ne razriješi promise, pa gumb
 zauvijek stoji na „Predajem…“, a ekran na „Učitavamo...“ — bez ijednog puta prema ponovnom
 pokušaju.
+
+#### Hrvatski — kako radi
+
+Izvor istine ostaje `app/discere/hrvatski/simulator/data/exams/index.js`, a objašnjenja krivih
+odgovora `data/distraktoriData.js`. Sve te datoteke nose oznaku `@exam-secret`, pa sloj A pada
+ako ih dosegne klijentski graf. Adapter ih uvozi na zahtjev i sam odvaja javna polja od
+tajnih; nema druge kopije sadržaja. Id zadatka u rutama je uvijek tekst.
+
+- **Preglednik** statički ima `data/simulatorIndex.json` (konstante, popis ispita s brojem
+  zadataka i tema) i `data/esejiTekstovi.json` (tekstovi i smjernice, bez ključa). Generira ih
+  `node scripts/qa/gen-hrv-index.mjs`; nakon izmjene izvora pokreni ga ponovno, inače test pada.
+- **Ocjena** (`utils/scoring.js`) broji samo zadatke `mc`. Tri zadatka povezivanja (`mat`)
+  dobivaju točno ili netočno, ali ne mijenjaju postotak. Isti izračun vrijedi za gosta.
+- **Razrada** uz `sol` i `exp` nosi `distraktori`.
+- **Vježbe iz više ispita** (dnevni izazov, adaptivni trening, tema, greške, spremljena pitanja)
+  dio su Standard plana. `GET /api/sim/<predmet>/submitted` vraća ključeve predanih ispita, a
+  preglednik dohvaća samo njih. Rješenja i dalje otvara ruta svakog ispita.
+- **Pregled ispita** besplatnom planu daje zadatke odabranog ispita; pretraga svih ispita dio je
+  Standard plana. Rješenja se vide samo za predane ispite.
+- **Model-ključ eseja** daje `GET /api/sim/<predmet>/essay/<ključ>` (Standard i Pro). Sučelje ga
+  traži tek kad učenik završi esej, na klik ili za AI ocjenu.
+- **Nacrt ispita** nosi i nepotvrđenu predaju (`pending`). Ona se šalje s istim `attemptId` kad
+  se ispit ponovno otvori, i nakon isteka roka.
+
+Uvezena pitanja učenika ostaju na uređaju i ocjenjuju se lokalno.
 
 ## Automatska provjera
 

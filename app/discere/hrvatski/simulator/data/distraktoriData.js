@@ -1,3 +1,4 @@
+// @exam-secret — samo poslužitelj (ADR-001)
 // Statički generirana obrazloženja distraktora — "zašto je svaki pogrešan odgovor kriv".
 // Popunjava se ručno / subagentski (bez API troška) i SPAJA skriptom
 // scripts/distraktori-merge.mjs — ne uređivati ručno između spajanja.

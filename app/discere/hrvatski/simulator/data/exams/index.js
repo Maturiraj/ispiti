@@ -1,3 +1,4 @@
+// @exam-secret — samo poslužitelj (ADR-001)
 /* Auto-generated index for hrvatskiSimulatorData — DO NOT EDIT */
 /* Regenerate with: node scripts/split-simulator-data.mjs */
 
@@ -393,7 +394,7 @@ Fjodor Mihajlovič Dostojevski, Zločin i kazna`},
     naslov:"Gospoda Glembajevi (Krleža) — Leone Glembay: zašto se u roditeljskom domu osjeća strancem?",
     polaznoP:"Zašto se Leone Glembay u roditeljskom domu osjeća strancem?",
     tekstovi:[
-      {naslovi:"Miroslav Krleža, Gospoda Glembajevi (ulomak — Leone i Ignac Glembay)", tekst:`LEONE: Da, ja sam doputovao da budem na tom jubileju. I ja sam konačno vidio tebe, mi smo se vidjeli! Ja sam jutros prisustvovao sjednici banke, a sutra sve je to više manje gala predstava! Ja mislim da je najbolje da otputujem. Ja sam jedanaest godina odsutan, i vidiš, ja se više ne osjećam ovdje, kako da kažem: kod kuće. Der Mensch ist ein Gewohnheitstier! A to ćeš dopustiti i sam: u ovakvoj jednoj intimnoj slavi, u svojoj roditeljskoj kući osjećati se strancem, neke vrsti prolaznikom, to baš nije najprijatniji osjećaj!
+      {naslov:"Miroslav Krleža, Gospoda Glembajevi (ulomak — Leone i Ignac Glembay)", tekst:`LEONE: Da, ja sam doputovao da budem na tom jubileju. I ja sam konačno vidio tebe, mi smo se vidjeli! Ja sam jutros prisustvovao sjednici banke, a sutra sve je to više manje gala predstava! Ja mislim da je najbolje da otputujem. Ja sam jedanaest godina odsutan, i vidiš, ja se više ne osjećam ovdje, kako da kažem: kod kuće. Der Mensch ist ein Gewohnheitstier! A to ćeš dopustiti i sam: u ovakvoj jednoj intimnoj slavi, u svojoj roditeljskoj kući osjećati se strancem, neke vrsti prolaznikom, to baš nije najprijatniji osjećaj!
 GLEMBAY: To ovisi od toga, kako tko osjeća! Ja mislim, da su ti tvoji osjećaji svakako potpuno neosnovani. Sve je to überspannt.
 LEONE ustane nervozno kao da je uboden. (...) On se svladao. Trijezno i mirno s nešto maliciozno ironičnim prizvukom: Molim te, izvini, ali dopusti mi da te zapitam: kom sretnom slučaju imam da zahvalim ovaj tvoj kasni posjet?
 GLEMBAY ustao je pogođen. (...) Da, upravo tako arogantan bio si spram mene već u svojoj devetoj godini. To je ta tvoja venecijanska krv! (...) Dakle molim te, da ne gubimo vrijeme! Ja sam bio na terasi, kad si ti razgovarao s doktorom Silberbrandtom i ja sam čuo svaku tvoju riječ.

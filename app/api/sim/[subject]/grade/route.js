@@ -1,6 +1,7 @@
 import { officialAnswers } from '@/lib/exam-secrets/official'
+import { noteAwarded, withAwarded } from '@/lib/exam-secrets/awarded'
 import { countUnanswered } from '@/lib/exam-secrets/complete'
-import { officialResult } from '@/lib/exam-secrets/official-result'
+import { OFFICIAL_SUBJECTS, officialResult } from '@/lib/exam-secrets/official-result'
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
@@ -44,6 +45,9 @@ const UNKNOWN_COLUMN = new Set(['42703', 'PGRST204'])
 const UNIQUE_VIOLATION = '23505'
 let warnedMissingAttemptColumn = false
 let warnedMissingResultColumns = false
+
+/** Dio službenog zapisa iz kojeg se ista predaja vraća bez ponovnog bodovanja. */
+const OFFICIAL_COLUMNS = 'answers, pct, grade, correct, total, topic_breakdown, question_results'
 
 /**
  * Stupci koje adapter smije dodati u `sim_progress` preko `result.progressRow`.
@@ -351,7 +355,11 @@ function buildBody(result, paid) {
   }
   if (result.serverSaved === false) body.serverSaved = false
   if (paid && result.details) body.details = result.details
-  if (result.officialAnswers) body.officialAnswers = result.officialAnswers
+  if (result.officialAnswers) {
+    body.officialAnswers = result.officialAnswers
+    // Točne čestice povezivanja: samo uz službene odgovore, dakle nakon predaje.
+    if (isPlainObject(result.parts)) body.parts = result.parts
+  }
   // Bodovi po pitanju (canonical: { earned, possible }). Predmet koji ih nema
   // (engleski nema bodove po pitanju) polje ne dobiva.
   //
@@ -587,6 +595,8 @@ export async function POST(request, { params } = {}) {
   const exam = await adapter.loadPublic(examKey)
   if (!exam) return fail('Ispit ne postoji.', 404)
 
+  const scoreAnswers = (qs, secrets, given) => adapter.score(qs, secrets, withAwarded(subject, examKey, secrets, given), exam.meta)
+
   const tier = normalizeTier(await getUserTier(user.id))
   const paid = isPaidTier(tier)
   let version = null
@@ -631,18 +641,23 @@ export async function POST(request, { params } = {}) {
   }
 
   function attachReview(result, secrets, ids = questionIds) {
+    addReview(result, secrets, ids)
+    noteAwarded(subject, examKey, result)
+  }
+
+  function addReview(result, secrets, ids) {
     result.officialAnswers = officialAnswers(result.scores, secrets)
-    if (!paid || !['eng', 'soc'].includes(subject)) return
+    if (!paid || !OFFICIAL_SUBJECTS.includes(subject)) return
     const allowed = adapter.allowedExamKeys(tier)
     if (allowed && !new Set(allowed).has(examKey)) return
     result.details = Object.fromEntries(ids.map(id => [id, Object.fromEntries(
-      Object.entries(secrets[id] ?? {}).filter(([field]) => ['sol','exp','why','steps'].includes(field))
+      Object.entries(secrets[id] ?? {}).filter(([field]) => ['sol','exp','why','steps','distraktori'].includes(field))
     )]))
   }
 
   // Rješenja se u vježbi otvaraju tek nakon prve predaje tog ispita. Službeni
   // zapis se čita iz baze pri svakom zahtjevu; klijent o tome ne odlučuje.
-  const official = await officialResult(supabase, user.id, subject, examKey, 'answers')
+  const official = await officialResult(supabase, user.id, subject, examKey, OFFICIAL_COLUMNS)
   if (official.error) return fail('Predaja nije potvrđena.', 503)
   const unlocked = !!official.data
 
@@ -663,7 +678,7 @@ export async function POST(request, { params } = {}) {
   // instanci. Dvotočka je izvan skupa dopuštenih klijentskih identifikatora.
   const officialId = 'exam:' + subject + ':' + examKey
   if (examMode) submission.attemptId = officialId
-  if (!examMode && (!paid || body.checkOnly === true) && (subject === 'eng' || subject === 'soc')) {
+  if (!examMode && (!paid || body.checkOnly === true) && OFFICIAL_SUBJECTS.includes(subject)) {
     const limit = await checkRateLimit(user.id, 'sim-preview:' + subject, 1000)
     if (limit.limited) return fail('Pričekaj prije sljedeće provjere.', 429)
     const single = body.checkOnly === true
@@ -672,7 +687,7 @@ export async function POST(request, { params } = {}) {
     if (single && preview.length !== 1) return fail('Predaj jedan odgovor.', 400)
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Provjera nije dostupna.', 503)
-    const result = await adapter.score(preview, secrets, answers)
+    const result = await scoreAnswers(preview, secrets, answers)
     if (paid) preparePractice(result, secrets, [preview[0].id])
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
   }
@@ -685,13 +700,29 @@ export async function POST(request, { params } = {}) {
    * nakon prekida mreže) vraća izvorni rezultat; sve ostalo je vježba bez novog
    * službenog retka.
    */
-  async function gradeAfterOfficial(savedAnswers, secrets) {
-    const result = await adapter.score(publicQs, secrets, answers)
-    const same = answersFingerprint(savedAnswers ?? {}) === answersFingerprint(answers)
+  async function gradeAfterOfficial(saved, secrets) {
+    const result = await scoreAnswers(publicQs, secrets, answers)
+    const same = answersFingerprint(saved.answers ?? {}) === answersFingerprint(answers)
     if (!same || !(await wasSubmitted(user.id, replayKey))) result.repeated = true
+    else restoreSaved(result, saved)
     attachReview(result, secrets)
     writeAttemptCache(cacheKey, result)
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
+  }
+
+  /** Ista predaja vraća spremljeni rezultat, i kad je ključ u međuvremenu ispravljen. */
+  function restoreSaved(result, saved) {
+    const scores = isPlainObject(saved.question_results) ? saved.question_results : result.scores
+    // Baza ocjenu čuva kao tekst.
+    const grade = typeof result.grade === 'number' ? Number(saved.grade) : saved.grade
+    const unchanged = saved.correct === result.cor && saved.total === result.total
+      && saved.pct === clampPct(result.pct) && grade === (result.grade ?? null)
+      && stableStringify(scores) === stableStringify(result.scores)
+    if (unchanged) return
+    Object.assign(result, { pct: saved.pct, grade, cor: saved.correct, total: saved.total, scores,
+      topicBreakdown: saved.topic_breakdown ?? {}, bodovi: null, ...adapter.savedTotals?.(saved, exam.meta) })
+    // Čestice pojedinog para nisu spremljene, a ponovno izračunate ne bi odgovarale zbroju.
+    delete result.parts
   }
 
   const prior = examMode ? official.data
@@ -699,15 +730,15 @@ export async function POST(request, { params } = {}) {
   if (prior) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    if (examMode) return gradeAfterOfficial(prior.answers, secrets)
-    const replay = preparePractice(await adapter.score(publicQs, secrets, prior.answers ?? {}), secrets)
+    if (examMode) return gradeAfterOfficial(prior, secrets)
+    const replay = preparePractice(await scoreAnswers(publicQs, secrets, prior.answers ?? {}), secrets)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
   }
 
   if (locked) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    const { scores } = await adapter.score(publicQs, secrets, answers)
+    const { scores } = await scoreAnswers(publicQs, secrets, answers)
     const missing = countUnanswered(publicQs, scores, answers)
     if (missing) {
       return fail(`Prije prve predaje ispita rezultat vježbe dostupan je tek kad odgovoriš na sve zadatke. Bez potpunog odgovora: ${missing}.`, 422)
@@ -742,7 +773,7 @@ export async function POST(request, { params } = {}) {
   if (replay.limited && !examMode && unlocked) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    const result = preparePractice(await adapter.score(publicQs, secrets, answers), secrets)
+    const result = preparePractice(await scoreAnswers(publicQs, secrets, answers), secrets)
     // Bez upisa: redak je upisao prvi poziv (ili ga je odbio budžet, pa ga ovaj
     // ponovljeni pokušaj ne smije stvoriti mimo budžeta).
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
@@ -767,10 +798,11 @@ export async function POST(request, { params } = {}) {
   const secrets = await loadSecretsOrFail()
   if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
 
-  const result = await adapter.score(publicQs, secrets, answers)
-  // Dodatni stupci rezultata v2 stižu samo od adaptera koji ih daje (canonical);
-  // engleski i sociologija upisuju isti redak kao i prije.
+  const result = await scoreAnswers(publicQs, secrets, answers)
+  // Stupce rezultata v2 daje samo canonical adapter. Ishod po zadatku upisuje svaki
+  // službeni ispit, da se ista predaja vrati i nakon ispravka ključa.
   const extras = progressExtras(result)
+  if (examMode && isPlainObject(result.scores)) extras.question_results = result.scores
 
   // Potvrđeni zapis smije upisati samo poslužitelj, pa ide servisnim ključem.
   const row = { ...buildProgressRow(submission, exam, result, extras), source: 'ispit', verified: true }
@@ -785,8 +817,8 @@ export async function POST(request, { params } = {}) {
   if (insertError && examMode) {
     if (insertError.code === UNIQUE_VIOLATION) {
       // Istodobna predaja već je upisala službeni rezultat.
-      const first = await officialResult(supabase, user.id, subject, examKey, 'answers')
-      if (first.data) return gradeAfterOfficial(first.data.answers, secrets)
+      const first = await officialResult(supabase, user.id, subject, examKey, OFFICIAL_COLUMNS)
+      if (first.data) return gradeAfterOfficial(first.data, secrets)
     }
     return fail('Predaja nije potvrđena. Pokušaj ponovno.', 503)
   }

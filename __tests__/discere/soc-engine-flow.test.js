@@ -512,6 +512,85 @@ describe('soc engine — nacrt preživljava osvježavanje (ODLUKA 6)', () => {
   })
 })
 
+describe('soc engine — vlasnik nacrta', () => {
+  const draftKey = `disc_soc_exam_${EXAM_KEY}_exam`
+  const config = { tier: 'free', isPro: false, allowed: ['2025_ljeto'], lockResults: true }
+  const saved = extra => ({ [draftKey]: JSON.stringify({
+    at: Date.now() - 1000, answers: { [publicExam.qs[0].id]: 'B' }, qTimes: {}, cur: 0,
+    deadline: Date.now() - 5000, attemptId: 'soc-attempt-0011', ...extra,
+  }) })
+  /** Otvori simulaciju; `early` montira ispit prije nego stigne konfiguracija s računom. */
+  async function open(storage, { early = false } = {}) {
+    const ctx = boot({ storage })
+    if (early) {
+      ctx.toFrame({ type: 'DISCERE_HYDRATE', state: {} })
+      ctx.toFrame({ type: 'DISCERE_BOOT' })
+      await tick()
+    } else await start(ctx, { ...config, account: 'b' })
+    await openExamRow(ctx)
+    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, exam: envelope({ withKeys: false }) })
+    await tick()
+    ctx.click(ctx.find('.mode-card', 'Simulacija mature'), 'simulacija')
+    await tick()
+    await tick()
+    return ctx
+  }
+  const stored = ctx => JSON.parse(ctx.win.localStorage.getItem(draftKey))
+
+  it('istekli nacrt drugog učenika ne predaje se, ni kad račun stigne nakon otvaranja', async () => {
+    const ctx = await open(saved({ owner: 'a' }))
+    expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(0)
+    expect(stored(ctx)).toMatchObject({ owner: 'b', answers: {} })
+
+    const late = await open(saved({ owner: 'a' }), { early: true })
+    expect(late.text()).toContain('Učitavamo tvoj račun')
+    expect(stored(late).owner).toBe('a')
+    late.toFrame({ type: 'DISCERE_CONFIG', freeExam: true, ...config, account: 'b' })
+    await tick()
+    await tick()
+    expect(late.of('DISCERE_SUBMIT')).toHaveLength(0)
+    expect(stored(late)).toMatchObject({ owner: 'b', answers: {} })
+  })
+
+  it('vlastiti istekli nacrt predaje se sam i kad račun stigne kasnije', async () => {
+    const ctx = await open(saved({ owner: 'b' }), { early: true })
+    expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(0)
+    ctx.toFrame({ type: 'DISCERE_CONFIG', freeExam: true, ...config, account: 'b' })
+    await tick()
+    await tick()
+    expect(ctx.of('DISCERE_SUBMIT').map(m => m.attemptId)).toEqual(['soc-attempt-0011'])
+  })
+
+  it('nacrt bez vlasnika čeka odluku učenika', async () => {
+    const ctx = await open(saved())
+    expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(0)
+    expect(ctx.text()).toContain('Jesu li ovi odgovori tvoji?')
+    ctx.click(ctx.find('button', 'Moji su, predaj'), 'potvrda')
+    await tick()
+    await tick()
+    expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1)
+  })
+
+  it('prazan nacrt bez vlasnika ne predaje prazan ispit', async () => {
+    const ctx = await open(saved({ answers: {} }))
+    expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(0)
+    expect(ctx.text()).toContain('90:00')
+  })
+
+  it.each([[404, true], [401, false], [503, false]])('odgovor %s: predaja se može odbaciti: %s', async (status, canDiscard) => {
+    const ctx = await open(saved({ owner: 'b' }))
+    ctx.toFrame({ type: 'DISCERE_GRADE_ERROR', attemptId: 'soc-attempt-0011', status, error: 'Ne ide.' })
+    await tick()
+    const button = ctx.find('button', 'Odbaci predaju')
+    expect(!!button).toBe(canDiscard)
+    if (!button) return
+    ctx.win.confirm = () => true
+    ctx.click(button, 'odbaci')
+    await tick()
+    expect(stored(ctx)).toBeNull()
+  })
+})
+
 describe('soc engine — standalone otvaranje je fail-closed', () => {
   it('bez roditelja nema ispita, ali ni praznog ekrana', async () => {
     const ctx = boot({ embedded: false })

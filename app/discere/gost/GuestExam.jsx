@@ -73,7 +73,7 @@ export default function GuestExam({subject,examKey,figures,login}) {
     <h2>Ljetni rok {examKey.match(/\d{4}/)?.[0]}. {['mat','eng'].includes(subject) && '· Viša razina'}</h2>
     {error && <p role="alert">{error}</p>}
     {result ? <>
-      <h2>{result.pct}% · Ocjena {result.grade}</h2>
+      <h2>{result.pct}% · {result.approximate ? 'Okvirna ocjena' : 'Ocjena'} {result.grade}</h2>
       <p>Točno {result.cor} od {result.total} automatski ocijenjenih zadataka. Rezultat se ne sprema i ne ulazi u usporedbu s drugima.</p>
       <p>Uz besplatan račun nakon predaje vidiš točne i netočne zadatke, službene odgovore i svoj napredak.</p>
       <a href={login}>Otvori besplatan račun →</a>

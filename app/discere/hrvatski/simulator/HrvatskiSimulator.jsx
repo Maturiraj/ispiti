@@ -3,10 +3,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { buildUserAccess } from '@/components/discere/paywall';
+import { canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers';
 import confetti from 'canvas-confetti';
 import { EXAMS, ESEJI, SAZECI } from './hrvatskiSimulatorData';
 import './hrvatski-simulator-scoped.css';
-import { e, chk, calcXpGain, useUserData, updateStreak, playSuccessSound, renumberSessionQs, trimHistory } from './utils/helpers';
+import { e, hasAns, useUserData, updateStreak, playSuccessSound, renumberSessionQs, trimHistory } from './utils/helpers';
 import { sm2Update, generateStrategyTips, calcTopicMastery, getDueReviews, calcTopicWeights, selectWarmupQuestions, selectAdaptiveMix, buildTrackerUpdate } from '@/lib/learning/hrv-engine';
 import { checkNewAchievements } from './utils/achievements';
 import { loadSimState, saveSimState } from '@/lib/discere-sim-state';
@@ -66,6 +67,8 @@ import { OnboardingScreen } from './components/OnboardingAndLists';
 import { ProPaywallModal, GlossaryModal, PojmovnikModal, ImporterModal, DisclaimerModal } from './components/modals/Modals';
 import { YearGroup, Home, UputeModal } from './components/HomeScreen';
 import SkriptaModal from './components/SkriptaModal';
+import { resetExamsLoader } from './utils/examsLoader';
+import { ExamGate, PracticeLocked, PracticePool, StartPractice } from './components/ExamGate';
 import { skriptaUrl } from './data/lektiraSkripta';
 import { trackEvent } from '@/lib/analytics/tracker';
 
@@ -90,13 +93,12 @@ const WrappedCard       = React.lazy(() => import('./components/WrappedCard'));
 const StudyPlanModal    = React.lazy(() => import('./components/StudyPlanModal'));
 
 function App(){
+  // Dohvaćeni ispiti vrijede samo za ovaj račun (App se ponovno montira kad se račun promijeni).
+  useState(resetExamsLoader);
   const[screen,setScreen]=useState("home");
   const[showGlossary,setShowGlossary]=useState(false);
   const[glossaryTerm,setGlossaryTerm]=useState("");
   const[showImporter,setShowImporter]=useState(false);
-  const[customExams,setCustomExams]=useState(()=>{
-    try{return JSON.parse(localStorage.getItem("discere_custom_exams")||"{}")||{};} catch{return {};}
-  });
   const[paywallFeature,setPaywallFeature]=useState(null);
   const[pendingHighlight,setPendingHighlight]=useState(null);
   const[showPojmovnik,setShowPojmovnik]=useState(false);
@@ -125,6 +127,8 @@ function App(){
   const[browseSearch,setBrowseSearch]=useState("");
   const[activeExam,setActiveExam]=useState(null);
   const[virtualExam,setVirtualExam]=useState(null);
+  // Dnevni izazov i adaptivni trening čekaju predane ispite: null | "daily" | "adaptive" | "locked".
+  const[practiceStart,setPracticeStart]=useState(null);
   const[examKey,setExamKey]=useState("2024_ljeto_A");
   const[pendingExamKey,setPendingExamKey]=useState("2024_ljeto_A");
   const[prevScreen,setPrevScreen]=useState("home");
@@ -141,8 +145,6 @@ function App(){
   const { user: authUser, isPro: authIsPro, isPaid } = useAuth();
   const isPro = authIsPro;
   const userAccess = useMemo(() => buildUserAccess({ user: authUser, isPro, isPaid }), [authUser, isPro, isPaid]);
-  // Proširi EXAMS s uvezenim ispitima
-  const ALL_EXAMS=Object.assign({},EXAMS,customExams);
   const[showOnboarding,setShowOnboarding]=useState(()=>{
     if(typeof localStorage==='undefined') return true;
     try{const d=JSON.parse(localStorage.getItem("discere_hrv_user")||"{}");return !d.onboarded;}
@@ -257,11 +259,17 @@ function App(){
   function goPracticeList(){setScreen("practice_list");window.scrollTo(0,0);}
   function goExamMode(k){const _k=k||pendingExamKey||"2024_ljeto_A";try{ trackEvent({name:'discere_exam_started',meta:{subject:'hrv',examKey:_k,mode:'ispit'}}); }catch(e){}setExamKey(_k);setScreen("exammode");window.scrollTo(0,0);}
   function goFilter(){setScreen("filter");window.scrollTo(0,0);}
-  function goFilterSession(ve){setVirtualExam({...ve,qs:renumberSessionQs(ve.qs)});setScreen("filter_session");window.scrollTo(0,0);}
+  // Vježba bez ijednog otključanog zadatka: objasni što prvo treba napraviti.
+  function openSession(ve,target){
+    if(!ve?.qs?.length){setPracticeStart("locked");window.scrollTo(0,0);return;}
+    setPracticeStart(null);
+    setVirtualExam({...ve,session:Date.now(),qs:renumberSessionQs(ve.qs)});setScreen(target);window.scrollTo(0,0);
+  }
+  function goFilterSession(ve){openSession(ve,"filter_session");}
   function goErrors(){setScreen("errors");window.scrollTo(0,0);}
-  function goErrorSession(ve){setVirtualExam({...ve,qs:renumberSessionQs(ve.qs)});setScreen("errors_session");window.scrollTo(0,0);}
+  function goErrorSession(ve){openSession(ve,"errors_session");}
   function goBookmarks(){setScreen("bookmarks");window.scrollTo(0,0);}
-  function goBookmarkSession(ve){setVirtualExam({...ve,qs:renumberSessionQs(ve.qs)});setScreen("bookmark_session");window.scrollTo(0,0);}
+  function goBookmarkSession(ve){openSession(ve,"bookmark_session");}
   function goStats(){setScreen("stats");window.scrollTo(0,0);}
   function handleResetOnboarding(opts){
     if(opts?.resetOnboarding){
@@ -312,46 +320,42 @@ function App(){
     });
   }
   function goPracticeExamErrors(wrongQs,srcExam){
-    const ve={key:"exam_errors_session",year:srcExam.year,season:srcExam.season,label:srcExam.label+" — Greške",
+    const ve={key:"exam_errors_session",session:Date.now(),year:srcExam.year,season:srcExam.season,label:srcExam.label+" — Greške",
       qs:renumberSessionQs(wrongQs.map(q=>Object.assign({},q,{_examKey:q._examKey||srcExam.key})).sort(()=>Math.random()-.5))};
     setVirtualExam(ve);setScreen("errors_session");window.scrollTo(0,0);
   }
 
-  const allMcPool=useMemo(()=>{
-    const out=[];
-    Object.values(EXAMS).forEach(ex=>{(ex.qs||[]).forEach(q=>{ if(q.type==="mc"&&q.topic) out.push(Object.assign({},q,{_examKey:ex.key})); });});
-    return out;
-  },[]);
-  function goAdaptive(){
-    const weights=calcTopicWeights(userData.history);
-    let qs=selectAdaptiveMix(allMcPool,weights,15);
-    if(!qs.length) qs=allMcPool.slice().sort(()=>Math.random()-.5).slice(0,15);
-    if(!qs.length) return;
-    qs=renumberSessionQs(qs);
-    setVirtualExam({key:"adaptive_session",year:"Adaptivni trening",season:"session",label:"Adaptivni trening",qs});
-    setScreen("vsession");window.scrollTo(0,0);
+  // Bazen čine samo ispiti koje je učenik predao, pa su im rješenja otvorena.
+  function mcPool(exams){
+    return Object.values(exams).flatMap(ex=>ex.qs.filter(q=>q.type==="mc"&&q.topic).map(q=>({...q,_examKey:ex.key})));
   }
-  function goDaily(){
-    const tracker=userData.errorTracker||{};
-    const due=getDueReviews(tracker);
+  function goAdaptive(){setPracticeStart("adaptive");window.scrollTo(0,0);}
+  function goDaily(){setPracticeStart("daily");window.scrollTo(0,0);}
+  function startAdaptive(exams){
+    const qs=selectAdaptiveMix(mcPool(exams),calcTopicWeights(userData.history),15);
+    openSession({key:"adaptive_session",year:"Adaptivni trening",season:"session",label:"Adaptivni trening",qs},"vsession");
+  }
+  function startDaily(exams){
     const qs=[]; const seen=new Set();
-    due.forEach(d=>{ const ex=EXAMS[d.examKey]; if(!ex)return; const q=(ex.qs||[]).find(x=>String(x.id)===String(d.qid)); if(q&&q.type==="mc"){ const k=d.examKey+"_"+q.id; if(!seen.has(k)){seen.add(k);qs.push(Object.assign({},q,{_examKey:d.examKey}));} } });
-    if(qs.length<8){ const weights=calcTopicWeights(userData.history); const fill=selectAdaptiveMix(allMcPool,weights,12); fill.forEach(q=>{ const k=q._examKey+"_"+q.id; if(qs.length<8&&!seen.has(k)){seen.add(k);qs.push(q);} }); }
-    let out=qs.slice(0,8);
-    if(!out.length) return;
-    out=renumberSessionQs(out);
-    setVirtualExam({key:"daily_session",year:"Dnevni izazov",season:"session",label:"Dnevni izazov",qs:out});
-    setScreen("vsession");window.scrollTo(0,0);
+    const add=q=>{ const k=q._examKey+"_"+q.id; if(!seen.has(k)){seen.add(k);qs.push(q);} };
+    getDueReviews(userData.errorTracker||{}).forEach(d=>{
+      const q=exams[d.examKey]?.qs.find(x=>String(x.id)===String(d.qid));
+      if(q&&q.type==="mc") add({...q,_examKey:d.examKey});
+    });
+    if(qs.length<8) selectAdaptiveMix(mcPool(exams),calcTopicWeights(userData.history),12).forEach(q=>{ if(qs.length<8) add(q); });
+    openSession({key:"daily_session",year:"Dnevni izazov",season:"session",label:"Dnevni izazov",qs:qs.slice(0,8)},"vsession");
   }
-  // Vraća Promise<boolean>: je li rezultat potvrđeno spremljen.
+  // Pravi ispit je već ocijenio i zapisao poslužitelj; ovdje se vodi napredak na uređaju.
   function onExamDone(result){
-    let saved=Promise.resolve(false);
     try{ trackEvent({name:'discere_exam_completed',meta:{subject:'hrv',examKey:result.examKey,pct:result.pct,grade:result.grade,mode:result.examMode?'ispit':'vjezba'}}); }catch(e){}
-    const xpGain=calcXpGain(result.pct,result.total);
+    // Ponovljen ispit je vježba: bez XP-a i bez novog zapisa u povijesti.
+    if(result.repeated) return;
+    const xpGain=result.xpGain;
     // Virtualne sesije (dnevni izazov, adaptivni trening, filter, greške, oznake) nemaju
     // svoj ključ u EXAMS, pa pitanja stižu iz rezultata; errorTracker se vodi po izvornom
     // ispitu i izvornom id-u jer sesije mogu prenumerirati pitanja.
-    const examQs=(result.qs&&result.qs.length)?result.qs:(EXAMS[result.examKey]?.qs||[]);
+    const examQs=result.qs||[];
+    const check=(q,a)=>hasAns(a)?result.scores[q.id]??null:null;
     // topic breakdown za analytics
     const topicBreakdown={};
     examQs.forEach(q=>{
@@ -359,7 +363,7 @@ function App(){
       const topic=q.topic||"ostalo";
       if(!topicBreakdown[topic]) topicBreakdown[topic]={correct:0,total:0};
       topicBreakdown[topic].total++;
-      if(chk(q,result.answers?.[q.id])===true) topicBreakdown[topic].correct++;
+      if(check(q,result.answers?.[q.id])===true) topicBreakdown[topic].correct++;
     });
     // ── Check achievements (uses current userData snapshot) ──
     const { newAchievements, newBadges } = checkNewAchievements(userData, result, topicBreakdown);
@@ -374,7 +378,7 @@ function App(){
 
     updateUserData(prev=>{
       const updated=updateStreak(prev);
-      const errorTracker=buildTrackerUpdate(examQs,result.answers,prev.errorTracker,result.examKey,sm2Update);
+      const errorTracker=buildTrackerUpdate(examQs,result.answers,prev.errorTracker,result.examKey,sm2Update,check);
       // ── Confidence log merge ──
       const confidenceLog={...(prev.confidenceLog||{})};
       if(result.confidenceLog){
@@ -390,37 +394,44 @@ function App(){
       }];
       return{...updated,xp:(prev.xp||0)+xpGain,history:trimHistory(newHistory),errorTracker,confidenceLog,achievements:newAchievements,totalExams:(prev.totalExams||0)+1};
     });
-    // ── sim_progress red (subject='hrv') za analitiku / roditeljski dashboard ──
-    // Samo pravi ispiti (godina_rok_razina); virtualne sesije (daily/adaptive/errors) preskačemo.
     try{ if(/^\d{4}_/.test(result.examKey||"")){
-      const _m=/_([AB])$/.exec(result.examKey||"");
-      saved=saveSimResult({
-        examKey:result.examKey, examLabel:result.examLabel, razina:_m?_m[1]:null,
+      // Ako poslužitelj nije uspio zapisati vježbu, zapisuje je preglednik, kao nepotvrđenu.
+      // Službeni rezultat ovuda nikad ne prolazi.
+      if(!result.serverSaved&&!result.examMode) saveSimResult({
+        examKey:result.examKey, examLabel:result.examLabel, razina:/_([AB])$/.exec(result.examKey)?.[1]??null,
         pct:result.pct, grade:String(result.grade), cor:result.cor, total:result.total,
-        answers:result.answers||{}, qTimes:result.qTimes||{},
-        examMode:!!result.examMode, topic_breakdown:topicBreakdown, errorTags:[],
+        answers:result.answers||{}, qTimes:result.qTimes||{}, examMode:false,
+        topic_breakdown:topicBreakdown, errorTags:[], attemptId:result.attemptId,
       }, undefined, 'hrv');
       // Dual-write u game-mode tablice (learning_attempt_events / user_concept_mastery).
       // Ruta je fail-closed: bez GAME_MODE_ENABLED='true' (lib/config/featureFlags.js)
       // vraća 404 {ok:false}. Flag je namjerno isključen dok ne prođu DB migracija i
       // content QA gate (docs/remediation/FEATURE_FLAGS.md), pa je 404 u devu očekivan,
-      // a ne kvar. Lokalni napredak već je spremljen gore preko saveSimResult(), zato
+      // a ne kvar. Rezultat je već spremljen, zato
       // neuspjeh ovdje tiho gutamo i ne prikazujemo grešku učeniku.
       fetch('/api/game/discere-attempts',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({attemptId:crypto.randomUUID(),examKey:result.examKey,answers:result.answers||{},qTimes:result.qTimes||{},examMode:!!result.examMode})
       }).catch(()=>{});
     } }catch(e){}
-    return saved;
   }
 
 
-  const exam=EXAMS[examKey];
-  // Bez fallbacka na EXAMS[examKey]: virtualna sesija koja je izgubila svoja pitanja ne smije
+  // Bez zamjenskog ispita: virtualna sesija koja je izgubila svoja pitanja ne smije
   // tiho postati neki drugi ispit.
-  const resolvedExam=VIRTUAL_SESSION_SCREENS.includes(screen)?(screen==="practice_list_session"?activeExam:virtualExam):exam;
+  const resolvedExam=VIRTUAL_SESSION_SCREENS.includes(screen)?(screen==="practice_list_session"?activeExam:virtualExam):null;
   const _sessionRef=useRef(null);
   _sessionRef.current={virtualExam,activeExam};
+
+  const simProps={userId:authUser?.id??null,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta};
+  function leaveExam(){
+    const fromLektire=!!pendingHighlight;
+    setPendingHighlight(null);
+    if(fromLektire) setScreen("lektire"); else goHome();
+    window.scrollTo(0,0);
+  }
+  // Zajednički uvjet vježbi složenih od više ispita (v. PracticePool).
+  const withPool=(render,optional)=>e(PracticePool,{userAccess,onBack:goHome,optional},render);
 
   const toggles=e("div",{style:{display:"flex",gap:6,marginLeft:"auto"}},
     e("button",{onClick:()=>setShowDisclaimer(true),title:"O aplikaciji",
@@ -495,12 +506,17 @@ function App(){
       _isPopstate.current=true;
       setScreen(s);
       if(ek){setExamKey(ek);setPendingExamKey(ek);}
+      // Osvježavanje usred pisanja vraća isti esej ili sažetak; nepoznat ključ vodi na popis.
+      const esej=p.get("esej"), saz=p.get("saz");
+      if(s==="esej"){ if(Object.hasOwn(ESEJI,esej||"")) setEsejKey(esej); else setScreen("esej_list"); }
+      if(s==="sazetak"){ if(Object.hasOwn(SAZECI,saz||"")) setSazetakKey(saz); else setScreen("sazeci_list"); }
     }
     if(deadSession) window.history.replaceState({screen:"home"},"",window.location.pathname);
-    else window.history.replaceState({screen:s||"home",examKey:ek||"2024_ljeto_A"},"",window.location.href);
+    else window.history.replaceState({screen:s||"home",examKey:ek||"2024_ljeto_A",esejKey:p.get("esej"),sazetakKey:p.get("saz")},"",window.location.href);
     const onPop=ev=>{
       const st=ev.state;
       if(!st) return;
+      setPracticeStart(null);
       _isPopstate.current=true;
       if(st.screen){
         const ses=_sessionRef.current||{};
@@ -527,7 +543,7 @@ function App(){
       padding:"8px 16px",fontSize:13,fontWeight:600,
       textAlign:"center",display:"flex",alignItems:"center",justifyContent:"center",gap:8
     }},
-      "📡 Offline — AI funkcije nisu dostupne. Ispiti i vježbanje rade normalno."
+      "📡 Offline — AI funkcije nisu dostupne. Za učitavanje i predaju ispita treba veza; odgovori ostaju sačuvani na uređaju."
     ),
     showDisclaimer&&e(DisclaimerModal,{onClose:()=>setShowDisclaimer(false)}),
     paywallFeature&&e(ProPaywallModal,{feature:paywallFeature,onClose:()=>setPaywallFeature(null)}),
@@ -551,13 +567,19 @@ function App(){
         )
       )
     )},
-    e("div",{key:screen,className:"screen-slide"},
+    practiceStart
+      ?e("div",{key:"practice-start"},
+        practiceStart==="locked"
+          ?e(PracticeLocked,{userAccess,onBack:()=>setPracticeStart(null)})
+          :e(PracticePool,{userAccess,onBack:()=>setPracticeStart(null)},
+            exams=>e(StartPractice,{exams,onStart:practiceStart==="daily"?startDaily:startAdaptive})))
+    :e("div",{key:screen,className:"screen-slide"},
     screen==="upute"&&e(UputeModal,{onClose:()=>{setScreen(prevScreen);window.scrollTo(0,0);}}),
-    screen==="home"&&e(Home,{key:screen,onExam:goModeSelect,onPractice:goPractice,onFilter:goFilter,onErrors:goErrors,onBookmarks:goBookmarks,onStats:goStats,onBrowse:goBrowse,onEsej:goEsejList,onSazetak:goSazetakList,onShowDisclaimer:()=>setShowDisclaimer(true),onPracticeList:goPracticeList,onLektire:goLektire,onPojmovnik:()=>setShowPojmovnik(true),onImporter:()=>setShowImporter(true),onDDay:()=>setShowDDay(true),onDaily:goDaily,onAdaptive:goAdaptive,onGameMode:isGameModeEnabled()?()=>window.location.assign('/game'):undefined,onWrapped:()=>setShowWrapped(true),onAIPlan:()=>setShowPlan(true),customQs,onClearCustom:clearCustomQs,userData,toggles,isPaid}),
-    screen==="modeselect"&&e(ModeSelect,{key:screen,examKey:pendingExamKey,onExamMode:goExamMode,onPractice:goPractice,onBack:goHome,onEsej:goEsej,onSazetak:goSazetak,isPaid}),
-    screen==="filter"&&e(TopicFilterScreen,{key:screen,onStart:goFilterSession,onBack:goHome,userData}),
-    screen==="errors"&&e(ErrorsScreen,{key:screen,userData,onStart:goErrorSession,onBack:goHome}),
-    screen==="bookmarks"&&e(BookmarksScreen,{key:screen,onBack:goHome,onStartSession:goBookmarkSession}),
+    screen==="home"&&e(Home,{key:screen,onExam:goModeSelect,onPractice:goPractice,onFilter:goFilter,onErrors:goErrors,onBookmarks:goBookmarks,onStats:goStats,onBrowse:goBrowse,onEsej:goEsejList,onSazetak:goSazetakList,onShowDisclaimer:()=>setShowDisclaimer(true),onPracticeList:goPracticeList,onLektire:goLektire,onPojmovnik:()=>setShowPojmovnik(true),onImporter:()=>setShowImporter(true),onDDay:()=>setShowDDay(true),onDaily:goDaily,onAdaptive:goAdaptive,onGameMode:isGameModeEnabled()?()=>window.location.assign('/game'):undefined,onWrapped:()=>setShowWrapped(true),onAIPlan:()=>setShowPlan(true),customQs,onClearCustom:clearCustomQs,userData,toggles}),
+    screen==="modeselect"&&e(ModeSelect,{key:screen,examKey:pendingExamKey,onExamMode:goExamMode,onPractice:goPractice,onBack:goHome,onEsej:goEsej,onSazetak:goSazetak}),
+    screen==="filter"&&withPool(exams=>e(TopicFilterScreen,{exams,onStart:goFilterSession,onBack:goHome,userData})),
+    screen==="errors"&&withPool(exams=>e(ErrorsScreen,{exams,explain:canSeeDiscereAnalysis(userAccess),userData,onStart:goErrorSession,onBack:goHome}),true),
+    screen==="bookmarks"&&withPool(exams=>e(BookmarksScreen,{exams,explain:canSeeDiscereAnalysis(userAccess),onBack:goHome,onStartSession:goBookmarkSession}),true),
     screen==="stats"&&e(StatsScreen,{key:screen,userData,onBack:goHome,isPro,onPaywall:(f)=>setPaywallFeature(f),onPdfReport:()=>{setScreen("pdfreport");window.scrollTo(0,0);}}),
     screen==="pdfreport"&&e(PdfReport,{key:screen,userData,onBack:goStats}),
     screen==="lektire"&&e(LektireScreen,{key:screen,onBack:goHome,userData,updateUserData,
@@ -572,16 +594,15 @@ function App(){
     screen==="esej"&&esejKey&&e(EssayMode,{esejKey,onBack:goEsejList,userData,isPro,userAccess,onPaywall:(f)=>setPaywallFeature(f)}),
     screen==="sazeci_list"&&e(SazetakListScreen,{key:screen,onBack:goHome,onSazetak:goSazetak}),
     screen==="sazetak"&&sazetakKey&&e(SazetakMode,{sazetakKey,onBack:goSazetakList,isPro,userAccess,onPaywall:(f)=>setPaywallFeature(f)}),
-    screen==="practice_list_session"&&e(Sim,{exam:resolvedExam,practice:true,examMode:false,onExit:goHome,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta}),
-    screen==="filter_session"&&e(Sim,{exam:resolvedExam,practice:true,examMode:false,onExit:goHome,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta}),
-    screen==="errors_session"&&e(Sim,{exam:resolvedExam,practice:true,examMode:false,onExit:goHome,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta}),
-    screen==="bookmark_session"&&e(Sim,{exam:resolvedExam,practice:true,examMode:false,onExit:goHome,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta}),
-    screen==="vsession"&&e(Sim,{exam:resolvedExam,practice:true,examMode:false,onExit:goHome,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta}),
+    VIRTUAL_SESSION_SCREENS.includes(screen)&&e(Sim,{...simProps,key:resolvedExam?.session,exam:resolvedExam,practice:true,examMode:false,onExit:goHome}),
     screen==="practice_list"&&e(PracticeListScreen,{key:screen,onBack:goHome,onPractice:goPractice,onExamMode:goExamMode,userData,customQs,onImporter:()=>setShowImporter(true)}),
-    screen==="practice"&&e(Sim,{exam:exam||{qs:[]},practice:true,examMode:false,onExit:goHome,onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:null,onOpenSkripta:openSkripta}),
-    screen==="exammode"&&e(Sim,{exam:exam||{qs:[]},practice:false,examMode:true,onGoToExam:goExamMode,onExit:()=>{const fromLektire=!!pendingHighlight;setPendingHighlight(null);fromLektire?setScreen("lektire"):goHome();window.scrollTo(0,0);},onDone:onExamDone,userData,isPro,isPaid,userAccess,onPracticeErrors:goPracticeExamErrors,onStats:goStats,onFilter:goFilter,highlightQid:pendingHighlight?.examKey===examKey?pendingHighlight?.qid:null,onOpenSkripta:openSkripta})
+    screen==="practice"&&e(ExamGate,{key:examKey,examKey,mode:"practice",onBack:goHome},
+      exam=>e(Sim,{...simProps,exam,practice:true,examMode:false,onExit:goHome})),
+    screen==="exammode"&&e(ExamGate,{key:examKey,examKey,mode:"exam",onBack:leaveExam},
+      exam=>e(Sim,{...simProps,exam,practice:false,examMode:true,onGoToExam:goExamMode,onExit:leaveExam,
+        highlightQid:pendingHighlight?.examKey===examKey?pendingHighlight?.qid:null}))
   )),
-  ["practice","exammode","vsession","filter_session","errors_session","bookmark_session","practice_list_session"].includes(screen)&&e(React.Suspense,{fallback:null},e(ScratchPad))
+  ["practice","exammode","vsession","filter_session","errors_session","bookmark_session","practice_list_session"].includes(screen)&&!practiceStart&&e(React.Suspense,{fallback:null},e(ScratchPad))
   );
 }
 
@@ -610,5 +631,6 @@ class SimErrorBoundary extends React.Component {
 }
 
 export default function HrvatskiSimulator() {
-  return e(SimErrorBoundary, null, e(App, null));
+  const { user } = useAuth();
+  return e(SimErrorBoundary, null, e(App, { key: user?.id ?? 'gost' }));
 }

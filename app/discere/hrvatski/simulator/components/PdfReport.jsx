@@ -5,8 +5,8 @@
 import React from 'react';
 import { TOPIC_LABELS } from '../hrvatskiSimulatorData';
 import { e } from '../utils/helpers';
+import { getOcjena } from '../utils/scoring';
 
-function predGrade(avg){ if(avg>=90)return 5; if(avg>=75)return 4; if(avg>=60)return 3; if(avg>=50)return 2; return 1; }
 function pctColor(p){ return p>=70?"#1e7a3e":p>=55?"#a8720a":"#c43030"; }
 
 export default function PdfReport({userData,onBack}){
@@ -64,7 +64,7 @@ export default function PdfReport({userData,onBack}){
           ? e("div",{style:{padding:"30px 0",textAlign:"center",color:"#8a7d68"}},"Još nema riješenih ispita — riješi barem jedan da generiraš izvještaj.")
           : e("div",{style:{display:"flex",gap:8,flexWrap:"wrap",marginBottom:24}},
               e("div",{style:statBox},e("div",{style:{fontSize:24,fontWeight:800,color:pctColor(avg)}},avg+"%"),e("div",{style:{fontSize:11,color:"#8a7d68"}},"Prosjek")),
-              e("div",{style:statBox},e("div",{style:{fontSize:24,fontWeight:800,color:pctColor(avg)}},predGrade(avg)+"/5"),e("div",{style:{fontSize:11,color:"#8a7d68"}},"Predikcija")),
+              e("div",{style:statBox},e("div",{style:{fontSize:24,fontWeight:800,color:pctColor(avg)}},getOcjena(avg)+"/5"),e("div",{style:{fontSize:11,color:"#8a7d68"}},"Predikcija")),
               e("div",{style:statBox},e("div",{style:{fontSize:24,fontWeight:800}},history.length),e("div",{style:{fontSize:11,color:"#8a7d68"}},"Ispita")),
               e("div",{style:statBox},e("div",{style:{fontSize:24,fontWeight:800}},(userData?.streak||0)+"🔥"),e("div",{style:{fontSize:11,color:"#8a7d68"}},"Streak")),
               e("div",{style:statBox},e("div",{style:{fontSize:24,fontWeight:800}},userData?.xp||0),e("div",{style:{fontSize:11,color:"#8a7d68"}},"XP"))

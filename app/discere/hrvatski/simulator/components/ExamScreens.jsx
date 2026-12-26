@@ -2,11 +2,11 @@
 import React, { useState, useMemo, Fragment } from 'react';
 import { FixedSizeList } from 'react-window';
 import { EXAMS, ESEJI, SAZECI, TOPIC_LABELS, TOPIC_GROUPS } from '../hrvatskiSimulatorData';
-import { e, LL, chk, lsSave } from '../utils/helpers';
+import { minutesText, rokEseja } from '../data/rokovi';
+import { e, lsSave } from '../utils/helpers';
 import { PojmovnikModal } from './modals/Modals';
-import { isHrvFreePracticeExam } from '@/components/discere/paywall/paywallHelpers';
 
-function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak,isPaid}){
+function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak}){
   const[showSimPojmovnik,setShowSimPojmovnik]=useState(false);
   const exam=EXAMS[examKey];
   const baseParts=examKey.split("_");
@@ -83,15 +83,12 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak,isPai
       e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",color:"var(--muted)",marginBottom:12}},"Način rješavanja"),
       e("div",{className:"modecard",onClick:()=>onPractice(selectedExamKey)},
         e("div",{style:{display:"flex",alignItems:"center",gap:10}},
-          e("h3",{style:{margin:0}},"🎯 Vježbanje"),
-          isHrvFreePracticeExam(selectedExamKey)&&(isPaid===undefined||!isPaid)&&e("span",{style:{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,
-            background:"rgba(62,207,110,.12)",border:"1px solid rgba(62,207,110,.35)",color:"var(--green)"},
-            title:"Sva pitanja su otključana u vježbanju. Razrada rezultata (analiza, pregled pitanja, savjeti) ide od Standard plana."},"🆓 Sva pitanja besplatno")
+          e("h3",{style:{margin:0}},"🎯 Vježbanje")
         ),
-        e("p",null,"Rješavaj bez vremenskog ograničenja. Odmah vidiš točan odgovor i AI objašnjenje. Idealno za učenje.")
+        e("p",null,"Rješavaj bez vremenskog ograničenja. Provjera po zadatku, točni odgovori i objašnjenja otvaraju se nakon što ispit prvi put predaš.")
       ),
       e("div",{className:"modecard",onClick:()=>onExamMode(selectedExamKey)},
-        e("h3",null,"🎓 Ispitni mod ("+(parseInt(baseParts[0])>=2017?"100":"72")+" min)"),
+        e("h3",null,"🎓 Ispitni mod ("+minutesText(selectedExamKey,"test")+")"),
         e("p",null,"Simulacija stvarne mature s timerom. Odgovori se ocjenjuju na kraju. Testiraj se pod pritiskom.")
       ),
 
@@ -101,7 +98,7 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak,isPai
         onClick:()=>onEsej(aktualniEsejKey)
       },
         e("div",{style:{display:"flex",alignItems:"center",gap:10,marginBottom:8}},
-          e("h3",{style:{color:"var(--blue)",margin:0}},"✍️ Školski esej (160 min)"),
+          e("h3",{style:{color:"var(--blue)",margin:0}},"✍️ Školski esej ("+minutesText(rokEseja(aktualniEsej),"esej")+")"),
           e("span",{style:{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,
             background:razina==="A"?"var(--gold-d)":"var(--blue-d)",
             border:"1px solid "+(razina==="A"?"var(--gold-b)":"rgba(75,123,255,.3)"),
@@ -109,7 +106,7 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak,isPai
             "Razina "+razina),
           e("span",{className:"esej-pro-badge",style:{marginLeft:"auto"}},"PRO")
         ),
-        e("p",null,"Piši školski esej prema zadanim tekstovima i smjernicama. AI ocjenjivanje po NCVVO kriterijima."),
+        e("p",null,"Piši školski esej prema zadanim tekstovima i smjernicama. AI procjena nije službena ocjena."),
         e("div",{style:{marginTop:8,fontSize:12,color:"var(--muted)"}},
           "📄 Tema: ",e("span",{style:{color:"var(--text)",fontWeight:600}},aktualniEsej.naslov)
         )
@@ -120,7 +117,7 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak,isPai
         onClick:()=>onSazetak&&onSazetak(baseKey)
       },
         e("div",{style:{display:"flex",alignItems:"center",gap:10,marginBottom:8}},
-          e("h3",{style:{color:"#6dca6d",margin:0}},"📝 Sažetak (80 min)")
+          e("h3",{style:{color:"#6dca6d",margin:0}},"📝 Sažetak ("+minutesText(rokEseja(sazetakObj),"sazetak")+")")
         ),
         e("div",{style:{fontSize:13,color:"var(--muted)",marginBottom:10}},sazetakObj&&sazetakObj.tekstNaslov),
         e("div",{style:{fontSize:12,color:"var(--muted)"}},
@@ -140,7 +137,8 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak,isPai
   );
 }
 
-function TopicFilterScreen({onStart,onBack,userData}){
+// exams: predani ispiti s otvorenim rješenjima (v. PracticePool)
+function TopicFilterScreen({exams,onStart,onBack,userData}){
   const ALL_TOPICS=Object.keys(TOPIC_GROUPS);
   const TOPIC_GROUP_LIST=useMemo(()=>{
     const groups=[];
@@ -189,7 +187,7 @@ function TopicFilterScreen({onStart,onBack,userData}){
 
   const matchingQs=useMemo(()=>{
     const qs=[];
-    Object.values(EXAMS).forEach(exam=>{
+    Object.values(exams).forEach(exam=>{
       if(!selYears.has(exam.year)) return;
       if(!exam.qs?.length) return;
       exam.qs.forEach(q=>{
@@ -204,7 +202,7 @@ function TopicFilterScreen({onStart,onBack,userData}){
       });
     });
     return qs;
-  },[selTopics,selYears,selDiff,userData?.errorTracker]);
+  },[exams,selTopics,selYears,selDiff,userData?.errorTracker]);
 
   function startSession(){
     if(matchingQs.length===0) return;
@@ -222,6 +220,7 @@ function TopicFilterScreen({onStart,onBack,userData}){
       matchingQs.length>0&&e("span",{className:"nbadge"},matchingQs.length+" pitanja")
     ),
     e("div",{className:"screen-enter",style:{maxWidth:720,margin:"0 auto",padding:"24px 16px 80px"}},
+      e("p",{style:{fontSize:13,color:"var(--muted)",marginBottom:20}},"Zadaci dolaze iz ispita koje si predao/la: "+Object.keys(exams).length+"."),
 
       TOPIC_GROUP_LIST.map(({name,topics})=>
         e("div",{key:name,style:secStyle},
@@ -299,9 +298,23 @@ function TopicFilterScreen({onStart,onBack,userData}){
   );
 }
 
-function ErrorsScreen({userData,onStart,onBack}){
+/** Koliko je spremljenih zadataka dostupno i koje ispite prvo treba predati. */
+function AvailabilityNote({available,missingKeys,total}){
+  if(available===total) return null;
+  const names=[...new Set(missingKeys)].filter(key=>EXAMS[key]).map(key=>{
+    const ex=EXAMS[key];
+    return ex.year+". "+ex.season+(ex.razina?" ("+ex.razina+")":"");
+  });
+  return e("p",{role:"status",style:{fontSize:13,lineHeight:1.6,color:"var(--muted)",background:"var(--s2)",border:"1px solid var(--bdr)",borderRadius:"var(--r)",padding:"10px 14px",marginBottom:16}},
+    "Dostupno "+available+" od "+total+". Ostali se otvaraju nakon predaje ispita iz kojih dolaze"+
+    (names.length?": "+names.slice(0,5).join(", ")+(names.length>5?" i još "+(names.length-5):""):"")+".");
+}
+
+// explain: plan ima vježbe, pa se nedostupni zadaci objašnjavaju; bez plana sesiju zaključava simulator.
+function ErrorsScreen({exams,explain=false,userData,onStart,onBack}){
   const[filterTema,setFilterTema]=React.useState("sve");
   const[sortBy,setSortBy]=React.useState("count"); // count | date | review
+  const[asked,setAsked]=React.useState(null); // odabrani zadaci koji još nisu dostupni
 
   // Defensive guard — userData can briefly be null/undefined during hydration
   if(!userData||typeof userData!=="object") return e("div",{style:{padding:40,textAlign:"center",color:"var(--muted)"}},"Učitavam...");
@@ -338,7 +351,7 @@ function ErrorsScreen({userData,onStart,onBack}){
     const allQs=[];
     subset.forEach(err=>{
       if(!err?.examKey||err.qid==null) return;
-      const exam=EXAMS[err.examKey];if(!exam?.qs) return;
+      const exam=exams[err.examKey];if(!exam) return;
       const q=exam.qs.find(q=>String(q.id)===String(err.qid));
       if(q) allQs.push({...q,_examKey:err.examKey});
     });
@@ -347,7 +360,7 @@ function ErrorsScreen({userData,onStart,onBack}){
 
   function startSession(subset){
     const qs=buildQs(subset||filtered);
-    if(qs.length===0) return;
+    if(!qs.length&&explain){setAsked(subset||filtered);window.scrollTo(0,0);return;}
     const shuffled=[...qs].sort(()=>Math.random()-.5);
     onStart({key:"errors_session",year:"Greške",season:"session",label:"Ponavljanje grešaka",qs:shuffled});
   }
@@ -377,6 +390,11 @@ function ErrorsScreen({userData,onStart,onBack}){
     ),
     e("div",{className:"screen-enter",style:{maxWidth:720,margin:"0 auto",padding:"24px 20px 80px"}},
 
+      explain&&(()=>{
+        const items=asked||filtered;
+        const missing=items.filter(err=>!buildQs([err]).length);
+        return e(AvailabilityNote,{available:items.length-missing.length,total:items.length,missingKeys:missing.map(err=>err.examKey)});
+      })(),
       /* Naslov + stats */
       e("div",{style:{marginBottom:20}},
         e("div",{style:{fontFamily:"var(--fh)",fontSize:26,letterSpacing:"-.02em",marginBottom:4}},"Ponavljanje grešaka"),
@@ -558,7 +576,7 @@ function ErrorsScreen({userData,onStart,onBack}){
 
 
 
-function BookmarksScreen({onBack,onStartSession}){
+function BookmarksScreen({exams,explain=false,onBack,onStartSession}){
   const[bookmarks,setBookmarks]=useState(()=>{try{return JSON.parse(localStorage.getItem("discere_hrv_bookmarks")||"{}")||{};}catch(e){return {};}});
 
   const bkList=Object.entries(bookmarks).map(([key,saved])=>{
@@ -567,15 +585,16 @@ function BookmarksScreen({onBack,onStartSession}){
 
   // Ključ je uvijek izvorni ispit + izvorni id pitanja (Sim ga gradi preko qIdentity), pa
   // bookmarci spremljeni u virtualnoj sesiji ovdje razriješe na pravi ispit.
-  const exam=EXAMS[examKey];if(!exam) return null;
-    const q=(exam.qs||[]).find(q=>String(q.id)===qidStr);if(!q) return null;
-    return{key,examKey,q,saved};
+    if(!EXAMS[examKey]) return null;
+    // Zadatak iz ispita koji još nije predan prikazuje se iz spremljenog zapisa i ne ulazi u vježbu.
+    const q=exams[examKey]?.qs.find(q=>String(q.id)===qidStr);
+    return{key,examKey,q,topic:q?.topic||saved?.topic,text:q?.q||saved?.q||"Zadatak "+qidStr+" · "+(saved?.examLabel||examKey)};
   }).filter(Boolean);
 
   function removeBookmark(key){setBookmarks(prev=>{const next={...prev};delete next[key];lsSave("discere_hrv_bookmarks",JSON.stringify(next));return next;});}
   function startSession(){
     if(bkList.length===0) return;
-    const qs=bkList.map(b=>({...b.q,_examKey:b.examKey}));
+    const qs=bkList.filter(b=>b.q).map(b=>({...b.q,_examKey:b.examKey}));
     onStartSession({key:"bookmarks_session",year:"Spremljeno",season:"session",label:"Spremljena pitanja — vježbanje",qs:[...qs].sort(()=>Math.random()-.5).slice(0,30)});
   }
 
@@ -587,13 +606,14 @@ function BookmarksScreen({onBack,onStartSession}){
         : e("div",null,
             e("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20,flexWrap:"wrap",gap:10}},
               e("div",{style:{fontFamily:"var(--fh)",fontSize:20}},bkList.length+" spremljenih pitanja"),
-              e("button",{className:"btn btn-gold",onClick:startSession},"▶ Vježbaj bookmarce")
+              e("button",{className:"btn btn-gold",disabled:explain&&!bkList.some(b=>b.q),onClick:startSession},"▶ Vježbaj bookmarce")
             ),
+            explain&&e(AvailabilityNote,{available:bkList.filter(b=>b.q).length,total:bkList.length,missingKeys:bkList.filter(b=>!b.q).map(b=>b.examKey)}),
             bkList.map(b=>
               e("div",{key:b.key,style:{background:"var(--s1)",border:"1px solid var(--bdr)",borderRadius:"var(--r)",padding:"14px",marginBottom:8,display:"flex",gap:12,alignItems:"flex-start"}},
                 e("div",{style:{flex:1}},
-                  e("div",{style:{fontSize:11,color:"var(--gold)",fontWeight:700,marginBottom:4}},TOPIC_LABELS[b.q.topic]||b.q.topic),
-                  e("div",{style:{fontSize:13,lineHeight:1.5}},b.q.q.length>120?b.q.q.slice(0,120)+"...":b.q.q)
+                  e("div",{style:{fontSize:11,color:"var(--gold)",fontWeight:700,marginBottom:4}},TOPIC_LABELS[b.topic]||b.topic),
+                  e("div",{style:{fontSize:13,lineHeight:1.5}},b.text.length>120?b.text.slice(0,120)+"...":b.text)
                 ),
                 e("button",{style:{background:"none",border:"1px solid var(--bdr)",borderRadius:6,padding:"4px 8px",cursor:"pointer",fontSize:12,color:"var(--muted)"},onClick:()=>removeBookmark(b.key)},"✕ Ukloni")
               )

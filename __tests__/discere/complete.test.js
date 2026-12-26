@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { countUnanswered, isAnswered } from '@/lib/exam-secrets/complete'
+import { hrvAdapter } from '@/lib/exam-secrets/subjects/hrv'
+import { EXAMS } from '@/app/discere/hrvatski/simulator/hrvatskiSimulatorData'
 
 it.each([
   ['jedan odgovor', { type: 'mc', opts: ['x', 'y'] }, ['A', 'B'], ['C', 'x', '', undefined, ['A']]],
@@ -26,5 +28,19 @@ it.each(['eng', 'soc'])('%s: ponuđeni odgovori svih ispita su potpuni', subject
     expect(auto.length).toBeGreaterThan(0)
     expect(countUnanswered(qs, scores, answers), file).toBe(0)
     expect(countUnanswered(qs, scores, {}), file).toBe(auto.length)
+  }
+})
+
+it('hrv: svaki ponuđeni odgovor svih ispita je potpun', async () => {
+  for (const key of Object.keys(EXAMS)) {
+    const { qs, meta } = await hrvAdapter.loadPublic(key)
+    const secrets = await hrvAdapter.loadSecrets(key)
+    const missing = answers => countUnanswered(qs, hrvAdapter.score(qs, secrets, answers, meta).scores, answers)
+    expect(missing({}), key).toBe(qs.length)
+    for (let choice = 0; choice < Math.max(...qs.map(q => q.opts.length)); choice += 1) {
+      expect(missing(Object.fromEntries(qs.map(q => [q.id, q.items
+        ? Object.fromEntries(q.items.map((item, i) => [item, q.opts[(i + choice) % q.opts.length]]))
+        : 'ABCDEF'[choice % q.opts.length]]))), key).toBe(0)
+    }
   }
 })

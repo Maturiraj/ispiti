@@ -22,7 +22,7 @@ it('uzima samo zadnji potvrđeni ljetni A rok i prati novi popis',()=>{
 })
 it('ograničava dohvat i predaju zasebno',()=>{
   const req = new Request('https://localhost',{headers:{'x-real-ip':'unit'}})
-  for(let i=0;i<10;i++) expect(limited(req,'grade',0)).toBe(false)
+  for(let i=0;i<40;i++) expect(limited(req,'grade',0)).toBe(false)
   expect(limited(req,'grade',1)).toBe(true)
   expect(limited(req,'exam',1)).toBe(false)
   expect(limited(req,'grade',60000)).toBe(true)
@@ -52,7 +52,8 @@ it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spr
   expect(res.status).toBe(200)
   const body = await res.json()
   // Ništa po zadatku: ni točno/netočno, ni službeni odgovor.
-  expect(Object.keys(body).sort()).toEqual(['cor','grade','pct','total'])
+  // Granice hrvatskog nisu potvrđene, pa uz ocjenu stoji da je okvirna.
+  expect(Object.keys(body).sort()).toEqual([...(subject === 'hrv' ? ['approximate'] : []),'cor','grade','pct','total'])
   expect(body.total).toBeGreaterThan(0)
   for(const season of ['jesen','ljeto']) {
     const other = rows.find(row=>row.key!==key && row.season===season)
@@ -97,8 +98,7 @@ it('istekla sesija nije gost: odgovor je 401, bez ocjene i rješenja', async () 
   expect(await res.json()).not.toHaveProperty('officialAnswers')
 })
 
-it('ocjena gosta slijedi pragove pojedinog predmeta', async () => {
+it('ocjena gosta iz matematike slijedi njezine pragove', async () => {
   const { legacyGrade } = await import('@/lib/exam-secrets/guest')
-  expect([49,50,60,75,89,90].map(p => legacyGrade('hrv',p))).toEqual([1,2,3,4,4,5])
-  expect([39,40,55,70,84,85].map(p => legacyGrade('mat',p))).toEqual([1,2,3,4,4,5])
+  expect([39,40,55,70,84,85].map(p => legacyGrade(p))).toEqual([1,2,3,4,4,5])
 })

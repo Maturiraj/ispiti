@@ -456,6 +456,38 @@ describe('EngleskiSimulator — Home kartica „Nastavi ispit”', () => {
     expect(isChecked(screen.getAllByRole('radio')[0])).toBe(true)
   }, 60000)
 
+  it('zapis drugog učenika ne nudi se i ostaje netaknut', async () => {
+    writeActiveSession(buildSnapshot({ examKey: OSN_EXAM.key, examMode: true, answers: { o1: 'A' }, owner: 'drugi', endsAt: Date.now() - 1000 }))
+    render(e(EngleskiSimulator))
+    await waitFor(() => expect(document.querySelector('.hero')).toBeTruthy(), { timeout: 20000 })
+    await act(async () => {})
+    expect(screen.queryByText('Nastavi ispit')).toBeNull()
+    expect(snap().owner).toBe('drugi')
+    expect(api.calls.grade).toHaveLength(0)
+  }, 60000)
+
+  it('zapis bez vlasnika predaje se tek uz potvrdu, a vlastiti bez nje', async () => {
+    const expired = owner => writeActiveSession(buildSnapshot({
+      examKey: OSN_EXAM.key, examMode: true, answers: { o1: 'A' }, owner, endsAt: Date.now() - 1000,
+    }))
+    window.confirm = vi.fn(() => false)
+    expired()
+    render(e(EngleskiSimulator))
+    fireEvent.click(await screen.findByRole('button', { name: 'Predaj i vidi rezultat' }, { timeout: 20000 }))
+    await act(async () => {})
+    expect(window.confirm).toHaveBeenCalledTimes(1)
+    expect(api.calls.grade).toHaveLength(0)
+    expect(snap()).not.toBeNull()
+    cleanup()
+
+    expired('resume-test-user')
+    render(e(EngleskiSimulator))
+    fireEvent.click(await screen.findByRole('button', { name: 'Predaj i vidi rezultat' }, { timeout: 20000 }))
+    await waitFor(() => expect(document.querySelector('.score-ring-pct')).toBeTruthy(), { timeout: 40000 })
+    expect(api.calls.grade).toHaveLength(1)
+    expect(window.confirm).toHaveBeenCalledTimes(1)
+  }, 60000)
+
   it('„Odbaci” briše snapshot i kartica nestaje', async () => {
     writeActiveSession(buildSnapshot({ examKey: OSN_EXAM.key, examMode: false, answers: { o1: 'A' } }))
     render(e(EngleskiSimulator))

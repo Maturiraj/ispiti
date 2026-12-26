@@ -1,3 +1,4 @@
+// @exam-secret — samo poslužitelj (ADR-001)
 /* Pitanja državne mature iz hrvatskoga jezika — 2010. */
 
 const T1_2010_zima=`Notturno

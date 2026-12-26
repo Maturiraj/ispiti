@@ -1,18 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireStandardOrPro } from "@/lib/billing/requirePro";
 import { isAiEndpointsEnabled } from "@/lib/config/featureFlags";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getUserTier } from "@/lib/billing/subscriptions";
-import { reserveUsage, completeUsage, markUsageUncertain, releaseUsage } from "@/lib/ai-usage/ledger";
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
-
-// Zajednički rate-limit helper (2.4) — Supabase tablica ai_rate_limit, fallback in-memory.
-const AI_RATE_LIMIT_MS = 10_000;
+import { AI_RATE_LIMIT_MS, askSimulatorAi } from "@/lib/discere/simulator-ai";
 
 export async function POST(req) {
   if (!isAiEndpointsEnabled()) {
@@ -71,26 +63,9 @@ export async function POST(req) {
     }
     const safeMaxTokens = Math.min(Number(max_tokens), 2000);
 
-    const model = 'claude-sonnet-4-6';
-    const tier = await getUserTier(user.id);
-    const { requestId } = await reserveUsage({
-      userId: user.id, feature: 'ai-simulator', tier, model,
-      estimatedInputTokens: new TextEncoder().encode(JSON.stringify(messages)).length + 2048,
-      maxOutputTokens: safeMaxTokens,
+    const response = await askSimulatorAi({
+      userId: user.id, tier: await getUserTier(user.id), messages, maxTokens: safeMaxTokens,
     });
-    let response;
-    try {
-      response = await anthropic.messages.create({
-      model,
-      max_tokens: safeMaxTokens,
-      messages,
-      });
-      await completeUsage({ requestId, model, usage: response.usage });
-    } catch (error) {
-      if ([400, 401, 403, 429].includes(error?.status)) await releaseUsage({ requestId }).catch(() => {});
-      else await markUsageUncertain({ requestId }).catch(() => {});
-      throw error;
-    }
 
     return NextResponse.json(response);
   } catch (err) {
