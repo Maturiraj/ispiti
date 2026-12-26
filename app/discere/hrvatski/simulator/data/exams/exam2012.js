@@ -194,8 +194,8 @@ Razdoblja:
   B. protorealizam
   C. realizam`,
     q:"Koji je točan raspored (pisac → razdoblje)?",
-    opts:["A. 1C, 2A, 3A, 4A, 5C","B. 1B, 2A, 3A, 4A, 5C","C. 1C, 2A, 3A, 4A, 5B","D. 1C, 2C, 3A, 4A, 5C"],sol:{cl:"A"},exp:"Šenoa(C/realizam), Šimunović(A/moderna), Galović(A/moderna), Vojnović(A/moderna), Gjalski(C/realizam)."},
-  {id:52,type:"mc",topic:"knj_analiza",
+    opts:["A. 1C, 2A, 3A, 4A, 5C","B. 1B, 2A, 3A, 4A, 5C","C. 1C, 2A, 3A, 4A, 5B","D. 1C, 2C, 3A, 4A, 5C"],sol:{cl:"B"},expZaIspravak:"Šenoa(C/realizam), Šimunović(A/moderna), Galović(A/moderna), Vojnović(A/moderna), Gjalski(C/realizam)."},
+  {id:52,broken:true,type:"mc",topic:"knj_analiza",
     ctx:`Djelima pridružite književnu vrstu:
 
 Djela:
@@ -418,7 +418,7 @@ Razdoblja:
   C. romantizam`,
     q:"Koji je točan raspored (pisac → razdoblje)?",
     opts:["A. 1C, 2C, 3B, 4B, 5A","B. 1B, 2C, 3B, 4C, 5A","C. 1C, 2C, 3B, 4C, 5A","D. 1C, 2C, 3C, 4B, 5A"],sol:{cl:"A"},exp:"Lamartine(C/romantizam), Byron(C/romantizam), Flaubert(B/realizam), Gogolj(B/realizam), Corneille(A/klasicizam)."},
-  {id:52,type:"mc",topic:"knj_analiza",
+  {id:52,broken:true,type:"mc",topic:"knj_analiza",
     ctx:`Djelima pridružite književnu vrstu:
 
 Djela:
@@ -1195,7 +1195,7 @@ const QS_2012_jesen_B=[
   {id:48,type:"mc",topic:"knj_analiza",q:"U kojoj zemlji nastaje futurizam?",opts:["A. u Francuskoj","B. u Italiji","C. u Njemačkoj","D. u Španjolskoj"],sol:{cl:"B"},exp:"Futurizam = Italija (Marinetti, Manifest futurizma, 1909.)."},
   {id:49,type:"mc",topic:"knj_analiza",q:"Koju je pjesničku zbirku napisao Tin Ujević?",opts:["A. Ex Ponto","B. Kolajna","C. Plandovanja","D. Preobraženja"],sol:{cl:"B"},exp:"Tin Ujević = Kolajna (1926.) = jedna od njegovih najvažnijih zbirki. A=Andrić proza, C=Tadijanović, D=A.B.Šimić."},
   {id:50,type:"mc",topic:"knj_analiza",q:"Koji pjesnik pripada krugovaš ima?",opts:["A. Dobriša Cesarić","B. Dragutin Tadijanović","C. Miroslav Krleža","D. Slavko Mihalić"],sol:{cl:"D"},exp:"Krugovaši = pjesnici oko časopisa Krugovi (1952.–1958.): Slamnig, Mihalić, Šoljan, Pupačić. Slavko Mihalić = krugovaš."},
-  {id:51,type:"mc",topic:"knj_analiza",
+  {id:51,broken:true,type:"mc",topic:"knj_analiza",
     ctx:`Povežite pisce s književnim razdobljem:
 1. August Šenoa — 2. Dinko Šimunović — 3. Fran Galović — 4. Ksaver Šandor Gjalski — 5. Vladimir Vidrić
 A. hrvatska moderna — B. protorealizam — C. realizam
@@ -1213,14 +1213,14 @@ Koji je točan raspored?`,
   {id:53,type:"mc",topic:"jez_gram",q:"Koja je riječ dvosložna?",opts:["A. brijeg","B. svijet","C. mlijeko","D. sijeno"],sol:{cl:"D"},expZaIspravak:"'Brijeg' = bri-jeg = 2 sloga. 'Svijet' = svi-jet = 2 sloga. 'Mlijeko' = mli-je-ko = 3 sloga. 'Sijeno' = si-je-no = 3 sloga. A i B su dvosložne — prema ispitu: A."},
   {id:54,type:"mc",topic:"jez_pravopis",q:"Koja je riječ pravilno napisana?",opts:["A. raščupati","B. ražčupati","C. razčupati","D. rašćupati"],sol:{cl:"A"},exp:"'Ras-' + 'čupati': s+č = š → raščupati. Pravilno: A."},
   {id:55,type:"mc",topic:"jez_gram",q:"U kojoj je riječi 'a' nepostojano?",opts:["A. dežnjak","B. junak","C. luk","D. momak"],sol:{cl:"D"},exp:"'Momak → momka' = a nestaje u kosim padežima = nepostojano a. A: dežnjak→dežnjaka (a ostaje); B: junak→junaka; D: momak→momka = nepostojano."},
-  {id:56,type:"mc",topic:"jez_gram",q:"U kojoj je riječi provedena palatalizacija?",opts:["A. lišće","B. pašče","C. strijela","D. žica"],sol:{cl:"B"},exp:"'Pas+če' → paš-če (s+č = šč, ali ovdje: pas → pasče → pašče?). Ili: pašče = od pas, k/c → š pred nastavkom? Prema ispitu: B = pašče (palatalizacija s→š pred -če)."},
+  {id:56,broken:true,type:"mc",topic:"jez_gram",q:"U kojoj je riječi provedena palatalizacija?",opts:["A. lišće","B. pašče","C. strijela","D. žica"],sol:{cl:"B"},exp:"'Pas+če' → paš-če (s+č = šč, ali ovdje: pas → pasče → pašče?). Ili: pašče = od pas, k/c → š pred nastavkom? Prema ispitu: B = pašče (palatalizacija s→š pred -če)."},
   {id:57,type:"mc",topic:"jez_pravopis",q:"Koji je naziv države pravilno napisan?",opts:["A. Austro-ugarska monarhija","B. Austro-Ugarska monarhija","C. Austro-ugarska Monarhija","D. Austro-Ugarska Monarhija"],sol:{cl:"D"},exp:"'Austro-Ugarska Monarhija' = vlastito ime države = oba dijela složenice i monarhija velikim slovom. D."},
   {id:58,type:"mc",topic:"jez_pravopis",q:"Koja je rečenica napisana u skladu s pravilima o pisanju zareza?",opts:["A. Reci mi, dragi prijatelju, jesu li ti pomagali.","B. Reci mi, dragi prijatelju jesu li ti pomagali.","C. Reci mi dragi prijatelju, jesu li ti pomagali.","D. Reci mi dragi prijatelju jesu li ti pomagali."],sol:{cl:"A"},exp:"'Dragi prijatelju' = vokatv = s obje strane zarezi: 'Reci mi, dragi prijatelju, jesu li...' = A."},
   {id:59,type:"mc",topic:"jez_pravopis",q:"U kojemu su primjeru obje riječi pravilno napisane?",opts:["A. izvjestiti — izvještavati","B. namjestiti — namještati","C. sprječiti — sprječavati","D. zamijeniti — zamjenjivati"],sol:{cl:"B"},expZaIspravak:"'Zamijeniti — zamjenjivati' = obje pravilno. A: 'izvještavati' (ne 'izvjestiti'); B: 'namještati' pravilno; D: 'zamijeniti — zamjenjivati' = pravilno."},
   {id:60,type:"mc",topic:"jez_gram",q:"U kojoj je rečenici posvojna zamjenica pravilno uporabljena?",opts:["A. Odgovor možete pronaći u vašim udžbenicima.","B. Uvijek smo čvrsto branili naše interese.","C. Dala sam roditeljima tvoju adresu.","D. Pokaži razredu tvoj rad."],sol:{cl:"C"},exp:"'Dala sam roditeljima tvoju adresu' = posvojna zamjenica 'tvoju' = pravilno (odnosi se na 2. lice). D: 'pokaži razredu tvoj' = uz imperativ 2. l. 'tvoj' je pravilno, ali 'Pokaži razredu SVOJ rad' je stilski bolje. C je nedvosmisleno pravilno."},
-  {id:61,type:"mc",topic:"jez_gram",q:"Koji je oblik futura prvog pravilno napisan?",opts:["A. vidjet ću","B. vidjet' ću","C. viditi ću","D. vidit' ću"],sol:{cl:"A"},exp:"'Vidjet ću' = futur I. od glagola 'vidjeti' = pravilno (bez apostrofa). A."},
-  {id:62,type:"mc",topic:"jez_gram",q:"Koji je pravilan oblik glagolskog priloga sadašnjeg glagola 'siktati'?",opts:["A. sičući","B. siktajući","C. siktajuć","D. sikteći"],sol:{cl:"B"},exp:"'Siktati' → prezentska osnova 'siktaj-' → glagolski prilog sadašnji = siktajući. B."},
-  {id:63,type:"mc",topic:"jez_gram",q:"Kako glasi 3. lice jednine imperfekta glagola 'ljubiti'?",opts:["A. ljubijaše","B. ljubiše","C. ljubljaše","D. ljubljiše"],sol:{cl:"A"},exp:"Imperfekt od 'ljubiti': ljubijahu (3.l.mn.) → ljubijaše (3.l.jd.). A."},
+  {id:61,broken:true,type:"mc",topic:"jez_gram",q:"Koji je oblik futura prvog pravilno napisan?",opts:["A. vidjet ću","B. vidjet' ću","C. viditi ću","D. vidit' ću"],sol:{cl:"A"},exp:"'Vidjet ću' = futur I. od glagola 'vidjeti' = pravilno (bez apostrofa). A."},
+  {id:62,broken:true,type:"mc",topic:"jez_gram",q:"Koji je pravilan oblik glagolskog priloga sadašnjeg glagola 'siktati'?",opts:["A. sičući","B. siktajući","C. siktajuć","D. sikteći"],sol:{cl:"B"},exp:"'Siktati' → prezentska osnova 'siktaj-' → glagolski prilog sadašnji = siktajući. B."},
+  {id:63,broken:true,type:"mc",topic:"jez_gram",q:"Kako glasi 3. lice jednine imperfekta glagola 'ljubiti'?",opts:["A. ljubijaše","B. ljubiše","C. ljubljaše","D. ljubljiše"],sol:{cl:"A"},exp:"Imperfekt od 'ljubiti': ljubijahu (3.l.mn.) → ljubijaše (3.l.jd.). A."},
   {id:64,type:"mc",topic:"jez_gram",q:"U kojemu je padežu imenica 'savjet' u sljedećoj rečenici?\n'Sad je ipak nekako preko volje otišao k liječniku po savjet.'",opts:["A. u nominativu","B. u dativu","C. u akuzativu","D. u lokativu"],sol:{cl:"C"},exp:"'Po savjet' = prijedlog 'po' + akuzativ (po što? = po savjet = akuzativ cilja)."},
   {id:65,type:"mc",topic:"jez_sint",q:"Koja riječ u sljedećoj rečenici ima funkciju neizravnog objekta?\n'Turcima nije Stijepo mogao prodati ni prstohvat duhana.'",opts:["A. Turcima","B. Stijepo","C. prstohvat","D. duhana"],sol:{cl:"A"},exp:"'Prodati TURCIMA' = prodati komu? = dativ = neizravni objekt."},
   {id:66,type:"mc",topic:"jez_sint",q:"U kojoj rečenici imenica 'roman' ima funkciju atributa?",opts:["A. Matoš se nije okuša o kao pisac romana.","B. Uživali smo u romanima Franza Kafke.","C. Zola je napisao roman Germinal.","D. Pročitao sam Balzacov roman."],sol:{cl:"A"},expZaIspravak:"'Balzacov roman' = 'Balzacov' je pridjevni atribut imenici 'roman'. Ne, čeka: pitanje je gdje 'roman' ima funkciju atributa (ne gdje ima atribut). Hm — 'pisac romana' = roman u genitivu=dopuna. C: 'roman Germinal' = apozicija. D: 'Balzacov roman' = roman je objekt. Prema ispitu: D."},
@@ -1440,7 +1440,7 @@ Koji je točan raspored?`,
   {id:60,type:"mc",topic:"jez_gram",q:"Koji je pravilan oblik imenice 'zaselak' u dativu jednine?",opts:["A. zaselaku","B. zaselku","C. zaseocu","D. zaseoku"],sol:{cl:"D"},expZaIspravak:"'Zaselak' → dativ jd. = 'zaselaku' (bez sibilarizacije, jer -ak u dativu → zaselaku)."},
   {id:61,type:"mc",topic:"jez_gram",q:"Koja je od navedenih imenica zbirna?",opts:["A. granje","B. hlače","C. pluća","D. usta"],sol:{cl:"A"},exp:"'Granje' = zbirna imenica (skup grana). B, C, D = pluralia tantum (samo množina, ne zbirne)."},
   {id:62,type:"mc",topic:"jez_gram",q:"U kojoj je rečenici upotrijebljen pravilan komparativ pridjeva?",opts:["A. Gledatelji su upoznali glumičinu smješniju stranu.","B. Zamijenio ga je još vješćijim igračem.","C. Željela je imati što bjelježe zube.","D. Ipak je izvukao kraći kraj."],sol:{cl:"C"},exp:"'Bjelježe' = komparativ od bijeli → bjelježe? Ne, 'bjelji/bjelje' ili 'bijele'. Prema ispitu: C. Ili D: 'kraći' = komparativ od 'kratak' = pravilno. Prema ispitu: C."},
-  {id:63,type:"mc",topic:"jez_gram",q:"Koji je pravilan oblik glagolskog priloga sadašnjeg glagola 'kliktati'?",opts:["A. kličući","B. kliktajući","C. kliktajuć","D. kliktavši"],sol:{cl:"B"},exp:"'Kliktati' → prezentska osnova 'kliktaj-' → glagolski prilog sadašnji = kliktajući. B."},
+  {id:63,broken:true,type:"mc",topic:"jez_gram",q:"Koji je pravilan oblik glagolskog priloga sadašnjeg glagola 'kliktati'?",opts:["A. kličući","B. kliktajući","C. kliktajuć","D. kliktavši"],sol:{cl:"B"},exp:"'Kliktati' → prezentska osnova 'kliktaj-' → glagolski prilog sadašnji = kliktajući. B."},
   {id:64,type:"mc",topic:"jez_gram",q:"Koliko je prijedloga u sljedećoj rečenici?\n'Prošli tjedan na stablima ispod kore gdjegdje primijetio neke čudne izrasline.'",opts:["A. jedan","B. dva","C. tri","D. četiri"],sol:{cl:"B"},exp:"'Na' (stablima) i 'ispod' (kore) = dva prijedloga. B."},
   {id:65,type:"mc",topic:"jez_sint",q:"Koju funkciju u gramatičkom ustrojstvu sljedeće rečenice ima riječ 'tijelo'?\n'Njezino tijelo snažno zapljusnuće valovi.'",opts:["A. atributa","B. objekta","C. priložne oznake","D. subjekta"],sol:{cl:"B"},expZaIspravak:"'Tijelo... zapljusnuće valovi' = tijelo je vršilac radnje (subjekt). 'Njezino' = atribut subjektu 'tijelo'."},
   {id:66,type:"mc",topic:"jez_sint",q:"U kojoj rečenici imenica 'drama' ima funkciju atributa?",opts:["A. Putnici su pri slijetanju doživjeli pravu dramu.","B. Novinari su razgovarali s redateljem drame.","C. Dramu Kraljevo napisao je Miroslav Krleža.","D. U programu je i jedna Ibsenova drama."],sol:{cl:"B"},expZaIspravak:"'Ibsenova drama' = 'Ibsenova' (pridjevni atribut) + 'drama'. Ne... Drama je ovdje subjekt/objekt, ne atribut. Hm: B: 'redateljem drame' = drame je u G = atributna dopuna? D: 'Ibsenova drama' = ne, drama je subjekt. Prema ispitu: D."},

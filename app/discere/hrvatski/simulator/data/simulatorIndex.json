@@ -110,16 +110,16 @@
    "razina": "B",
    "label": "Jesenski rok — Osnovna razina (B)",
    "pravi": true,
-   "qCount": 75,
+   "qCount": 73,
    "topics": {
     "knj_avangarda": 5,
     "jez_stil": 6,
     "jez_gram": 7,
-    "jez_pravopis": 11,
+    "jez_pravopis": 10,
     "jez_leks": 6,
     "knj_antika": 13,
     "knj_realizam": 13,
-    "knj_suvremena": 13,
+    "knj_suvremena": 12,
     "jez_sint": 1
    }
   },
@@ -130,7 +130,7 @@
    "razina": "A",
    "label": "Ljetni rok — Viša razina (A)",
    "pravi": true,
-   "qCount": 74,
+   "qCount": 73,
    "topics": {
     "knj_moderna": 6,
     "jez_stil": 9,
@@ -140,7 +140,7 @@
     "knj_antika": 11,
     "knj_realizam": 10,
     "knj_suvremena": 1,
-    "jez_sint": 2,
+    "jez_sint": 1,
     "jez_pravopis": 8
    }
   },
@@ -151,14 +151,14 @@
    "razina": "B",
    "label": "Ljetni rok — Osnovna razina (B)",
    "pravi": true,
-   "qCount": 75,
+   "qCount": 74,
    "topics": {
     "knj_moderna": 19,
     "jez_stil": 9,
     "jez_leks": 8,
     "jez_gram": 6,
     "knj_neknjiz": 12,
-    "knj_realizam": 13,
+    "knj_realizam": 12,
     "jez_pravopis": 8
    }
   },
@@ -254,7 +254,7 @@
    "razina": "A",
    "label": "Zimski rok — Viša razina (A)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 71,
    "topics": {
     "knj_avangarda": 12,
     "jez_stil": 8,
@@ -267,7 +267,6 @@
     "knj_renesansa": 2,
     "knj_prosvjetiteljstvo": 1,
     "knj_romantizam": 1,
-    "knj_rodovi": 1,
     "jez_pravopis": 5,
     "jez_gram": 13
    }
@@ -327,7 +326,7 @@
    "razina": "B",
    "label": "Ljetni rok — Osnovna razina (B)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 71,
    "topics": {
     "knj_moderna": 7,
     "jez_stil": 8,
@@ -341,7 +340,7 @@
     "knj_barok": 3,
     "knj_romantizam": 1,
     "knj_rodovi": 1,
-    "jez_gram": 7,
+    "jez_gram": 6,
     "jez_pravopis": 5,
     "jez_sint": 5
    }
@@ -353,7 +352,7 @@
    "razina": "A",
    "label": "Jesenski rok — Viša razina (A)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 71,
    "topics": {
     "knj_moderna": 4,
     "jez_stil": 5,
@@ -365,7 +364,7 @@
     "knj_suvremena": 6,
     "knj_barok": 5,
     "knj_realizam": 3,
-    "knj_rodovi": 2,
+    "knj_rodovi": 1,
     "knj_romantizam": 1,
     "jez_gram": 16,
     "jez_pravopis": 2
@@ -378,7 +377,7 @@
    "razina": "B",
    "label": "Jesenski rok — Osnovna razina (B)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 67,
    "topics": {
     "knj_suvremena": 9,
     "jez_stil": 8,
@@ -386,11 +385,11 @@
     "jez_leks": 5,
     "knj_barok": 7,
     "knj_romantizam": 3,
-    "knj_realizam": 9,
+    "knj_realizam": 8,
     "knj_moderna": 2,
     "knj_renesansa": 1,
     "knj_avangarda": 2,
-    "jez_gram": 8,
+    "jez_gram": 4,
     "jez_pravopis": 4,
     "jez_sint": 4,
     "knj_srednji_vijek": 1
@@ -428,19 +427,19 @@
    "razina": "B",
    "label": "Ljetni rok — Osnovna razina (B)",
    "pravi": true,
-   "qCount": 69,
+   "qCount": 66,
    "topics": {
     "knj_suvremena": 6,
     "jez_stil": 8,
-    "jez_leks": 12,
+    "jez_leks": 11,
     "knj_srednji_vijek": 4,
     "knj_renesansa": 7,
     "knj_prosvjetiteljstvo": 3,
-    "knj_realizam": 6,
+    "knj_realizam": 5,
     "knj_barok": 4,
     "knj_rodovi": 1,
-    "jez_pravopis": 2,
     "jez_gram": 12,
+    "jez_pravopis": 1,
     "jez_sint": 4
    }
   },
@@ -585,9 +584,9 @@
    "razina": "A",
    "label": "Jesenski rok — Viša razina (A)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 71,
    "topics": {
-    "knj_avangarda": 9,
+    "knj_avangarda": 8,
     "jez_leks": 8,
     "jez_stil": 6,
     "knj_antika": 5,
@@ -608,7 +607,7 @@
    "razina": "B",
    "label": "Jesenski rok — Osnovna razina (B)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 71,
    "topics": {
     "knj_romantizam": 3,
     "jez_leks": 8,
@@ -624,7 +623,7 @@
     "knj_prosvjetiteljstvo": 1,
     "knj_rodovi": 1,
     "jez_pravopis": 3,
-    "jez_gram": 12,
+    "jez_gram": 11,
     "jez_sint": 5
    }
   },
@@ -635,13 +634,13 @@
    "razina": "A",
    "label": "Ljetni rok — Viša razina (A)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 71,
    "topics": {
     "knj_avangarda": 4,
     "jez_stil": 8,
     "jez_leks": 6,
     "knj_antika": 4,
-    "knj_realizam": 11,
+    "knj_realizam": 10,
     "knj_suvremena": 4,
     "knj_renesansa": 6,
     "knj_barok": 2,
@@ -660,7 +659,7 @@
    "razina": "B",
    "label": "Ljetni rok — Osnovna razina (B)",
    "pravi": true,
-   "qCount": 70,
+   "qCount": 68,
    "topics": {
     "knj_romantizam": 4,
     "jez_leks": 10,
@@ -675,7 +674,7 @@
     "knj_renesansa": 1,
     "knj_avangarda": 3,
     "jez_pravopis": 2,
-    "jez_gram": 15,
+    "jez_gram": 13,
     "jez_sint": 3
    }
   },
@@ -686,7 +685,7 @@
    "razina": "A",
    "label": "Jesenski rok — Viša razina (A)",
    "pravi": true,
-   "qCount": 80,
+   "qCount": 79,
    "topics": {
     "knj_moderna": 6,
     "jez_leks": 6,
@@ -700,7 +699,7 @@
     "knj_prosvjetiteljstvo": 1,
     "knj_avangarda": 1,
     "knj_antika": 1,
-    "jez_pravopis": 4,
+    "jez_pravopis": 3,
     "jez_gram": 18
    }
   },
@@ -1330,7 +1329,7 @@
    "razina": "A",
    "label": "Jesenski rok — Viša razina (A)",
    "pravi": true,
-   "qCount": 72,
+   "qCount": 71,
    "topics": {
     "knj_avangarda": 4,
     "knj_antika": 6,
@@ -1340,7 +1339,7 @@
     "knj_neknjiz": 3,
     "knj_versif": 1,
     "knj_rodovi": 1,
-    "knj_srednji_vijek": 2,
+    "knj_srednji_vijek": 1,
     "knj_barok": 2,
     "knj_romantizam": 1,
     "knj_realizam": 3,
