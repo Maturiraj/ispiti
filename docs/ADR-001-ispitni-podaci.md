@@ -104,12 +104,21 @@ predaje uz njih vidi kratku napomenu. Njegov spremljeni odgovor ostaje nepromije
 
 **Hrvatski: bodovi i trajanje.** Trajanje, bodove i granice ocjena svakog roka navodi samo
 `app/discere/hrvatski/simulator/data/rokovi.json`. Vrijednost s popisa `nepotvrdeno` još nije
-provjerena u knjižici tog roka. Povezivanje nosi bod po paru, a zadatak bez ključa ne ulazi ni u
+provjerena u knjižici tog roka, pa uz nju na ekranu piše da je okvirna. Dok zbroj bodova testa nije
+potvrđen, rezultat je broj točnih čestica. Trajanja su očitana iz javnih knjižica NCVVO-a skriptom
+`scripts/qa/hrv-rokovi-iz-knjizica.py`; `izvor` čuva poveznice. Povezivanje nosi bod po paru, a zadatak bez ključa ne ulazi ni u
 bodove ni u najveći zbroj.
 
 **Esej i sažetak.** Učenik šalje tekst na `POST /api/sim/hrv/essay/<ključ>`. Uz predani tekst
 Standard dobiva model-ključ, a Pro i AI ocjenu. Uputu i kriterije slaže poslužitelj i oni ne izlaze.
 Tekst se ne sprema, a AI ocjena je procjena i ne zbraja se s testom.
+
+**Ista predaja** (isti pokušaj i odgovori) vraća spremljeni zbroj i `question_results` iz službenog
+zapisa, i kad je ključ u međuvremenu ispravljen.
+
+**Otvoreno, nije dio ove izmjene:** AI objašnjenja uz pojedino pitanje samo za Pro (`ispiti#9`);
+početak ispita i rok predaje na poslužitelju, u zajedničkoj mehanici za sve predmete. Do tada rok
+drži preglednik.
 
 **Ponovni izračun.** `lib/exam-secrets/rescore.js` iz spremljenih odgovora računa novi rezultat kad
 se ključ ispravi i vraća samo zapise koji se mijenjaju. Ne piše u bazu. Za primjenu treba migracija:

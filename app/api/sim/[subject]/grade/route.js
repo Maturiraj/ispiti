@@ -46,6 +46,9 @@ const UNIQUE_VIOLATION = '23505'
 let warnedMissingAttemptColumn = false
 let warnedMissingResultColumns = false
 
+/** Dio službenog zapisa iz kojeg se ista predaja vraća bez ponovnog bodovanja. */
+const OFFICIAL_COLUMNS = 'answers, pct, grade, correct, total, topic_breakdown, question_results'
+
 /**
  * Stupci koje adapter smije dodati u `sim_progress` preko `result.progressRow`.
  * Allowlista: adapter ne smije pisati u user_id, subject ni pct. Vrijednosti se
@@ -654,7 +657,7 @@ export async function POST(request, { params } = {}) {
 
   // Rješenja se u vježbi otvaraju tek nakon prve predaje tog ispita. Službeni
   // zapis se čita iz baze pri svakom zahtjevu; klijent o tome ne odlučuje.
-  const official = await officialResult(supabase, user.id, subject, examKey, 'answers')
+  const official = await officialResult(supabase, user.id, subject, examKey, OFFICIAL_COLUMNS)
   if (official.error) return fail('Predaja nije potvrđena.', 503)
   const unlocked = !!official.data
 
@@ -697,13 +700,29 @@ export async function POST(request, { params } = {}) {
    * nakon prekida mreže) vraća izvorni rezultat; sve ostalo je vježba bez novog
    * službenog retka.
    */
-  async function gradeAfterOfficial(savedAnswers, secrets) {
+  async function gradeAfterOfficial(saved, secrets) {
     const result = await scoreAnswers(publicQs, secrets, answers)
-    const same = answersFingerprint(savedAnswers ?? {}) === answersFingerprint(answers)
+    const same = answersFingerprint(saved.answers ?? {}) === answersFingerprint(answers)
     if (!same || !(await wasSubmitted(user.id, replayKey))) result.repeated = true
+    else restoreSaved(result, saved)
     attachReview(result, secrets)
     writeAttemptCache(cacheKey, result)
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
+  }
+
+  /** Ista predaja vraća spremljeni rezultat, i kad je ključ u međuvremenu ispravljen. */
+  function restoreSaved(result, saved) {
+    const scores = isPlainObject(saved.question_results) ? saved.question_results : result.scores
+    // Baza ocjenu čuva kao tekst.
+    const grade = typeof result.grade === 'number' ? Number(saved.grade) : saved.grade
+    const unchanged = saved.correct === result.cor && saved.total === result.total
+      && saved.pct === clampPct(result.pct) && grade === (result.grade ?? null)
+      && stableStringify(scores) === stableStringify(result.scores)
+    if (unchanged) return
+    Object.assign(result, { pct: saved.pct, grade, cor: saved.correct, total: saved.total, scores,
+      topicBreakdown: saved.topic_breakdown ?? {}, bodovi: null, ...adapter.savedTotals?.(saved, exam.meta) })
+    // Čestice pojedinog para nisu spremljene, a ponovno izračunate ne bi odgovarale zbroju.
+    delete result.parts
   }
 
   const prior = examMode ? official.data
@@ -711,7 +730,7 @@ export async function POST(request, { params } = {}) {
   if (prior) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    if (examMode) return gradeAfterOfficial(prior.answers, secrets)
+    if (examMode) return gradeAfterOfficial(prior, secrets)
     const replay = preparePractice(await scoreAnswers(publicQs, secrets, prior.answers ?? {}), secrets)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
   }
@@ -783,6 +802,7 @@ export async function POST(request, { params } = {}) {
   // Dodatni stupci rezultata v2 stižu samo od adaptera koji ih daje (canonical);
   // engleski i sociologija upisuju isti redak kao i prije.
   const extras = progressExtras(result)
+  if (examMode && isPlainObject(result.scores)) extras.question_results = result.scores
 
   // Potvrđeni zapis smije upisati samo poslužitelj, pa ide servisnim ključem.
   const row = { ...buildProgressRow(submission, exam, result, extras), source: 'ispit', verified: true }
@@ -797,8 +817,8 @@ export async function POST(request, { params } = {}) {
   if (insertError && examMode) {
     if (insertError.code === UNIQUE_VIOLATION) {
       // Istodobna predaja već je upisala službeni rezultat.
-      const first = await officialResult(supabase, user.id, subject, examKey, 'answers')
-      if (first.data) return gradeAfterOfficial(first.data.answers, secrets)
+      const first = await officialResult(supabase, user.id, subject, examKey, OFFICIAL_COLUMNS)
+      if (first.data) return gradeAfterOfficial(first.data, secrets)
     }
     return fail('Predaja nije potvrđena. Pokušaj ponovno.', 503)
   }

@@ -107,7 +107,7 @@ describe('rezultati ispita — gating po planu (examMode)', () => {
   it('free korisnik: ocjena, točno/netočno i službeni odgovori vidljivi, obrazloženja nisu, CTA prema Standardu', async () => {
     const { container } = await takeExam();
 
-    expect(screen.getByText('ocjena testa')).toBeTruthy();
+    expect(screen.getByText('okvirna ocjena')).toBeTruthy();
     expect(screen.getByText('100%')).toBeTruthy();
     expect(screen.getByText('Službeni odgovori')).toBeTruthy();
     expect(screen.getAllByText(/✓ Točno/)).toHaveLength(5);
@@ -123,7 +123,7 @@ describe('rezultati ispita — gating po planu (examMode)', () => {
     paid = true;
     const { container } = await takeExam();
 
-    expect(screen.getByText('ocjena testa')).toBeTruthy();
+    expect(screen.getByText('okvirna ocjena')).toBeTruthy();
     expect(screen.getByText('100%')).toBeTruthy();
     expect(screen.getByText(/Pregled pitanja/)).toBeTruthy();
     expect(screen.getByText('Obrazloženje za pitanje 1.')).toBeTruthy();
@@ -145,7 +145,7 @@ describe('predaja poslužitelju', () => {
     respond = body => gradeReply(body);
     fireEvent.click(screen.getByText('Pokušaj ponovno'));
     await flush();
-    expect(screen.getByText('ocjena testa')).toBeTruthy();
+    expect(screen.getByText('okvirna ocjena')).toBeTruthy();
     const [first, second] = gradeCalls();
     expect(second.attemptId).toBe(first.attemptId);
     expect(second.answers).toEqual(first.answers);
@@ -161,7 +161,7 @@ describe('predaja poslužitelju', () => {
     await takeExam();
     expect(screen.getByText('Ponovni pokušaj za 3 s')).toBeTruthy();
     for (let i = 0; i < 3; i++) await flush(1000);
-    expect(screen.getByText('ocjena testa')).toBeTruthy();
+    expect(screen.getByText('okvirna ocjena')).toBeTruthy();
     expect(new Set(gradeCalls().map(c => c.attemptId)).size).toBe(1);
   });
 
@@ -173,7 +173,7 @@ describe('predaja poslužitelju', () => {
     respond = body => gradeReply(body);
     render(<Sim exam={mkExam('2019_ljeto_B', 2019)} examMode={true} practice={false} userAccess={FREE_ACCESS} onExit={() => {}} />);
     await flush();
-    expect(screen.getByText('ocjena testa')).toBeTruthy();
+    expect(screen.getByText('okvirna ocjena')).toBeTruthy();
     const [first, second] = gradeCalls();
     expect(second).toMatchObject({ attemptId: first.attemptId, answers: first.answers });
   });
@@ -278,7 +278,7 @@ describe('vježba prije prve predaje', () => {
     respond = () => reply(200, { pct: 80, grade: 4, cor: 4, total: 5, bodovi: 64, awaitingSubmission: true });
     const onDone = await practise();
     expect(screen.getByText('Ocjena 4 · 80 % · 4 od 5 točno')).toBeTruthy();
-    expect(screen.queryByText('ocjena testa')).toBeNull();
+    expect(screen.queryByText('okvirna ocjena')).toBeNull();
     expect(onDone).not.toHaveBeenCalled();
     expect(gradeCalls()).toHaveLength(1);
     expect(gradeCalls()[0]).toMatchObject({ examMode: false });

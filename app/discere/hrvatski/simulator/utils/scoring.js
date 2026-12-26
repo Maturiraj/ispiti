@@ -1,11 +1,18 @@
 // Ocjena testa iz hrvatskog. Isti izračun koriste poslužitelj (lib/exam-secrets/subjects/hrv.js)
 // i lokalne vježbe složene od više ispita, pa se rezultat ne može razići.
 import { chk } from './qcore.js';
-import { blockFor, structureFor, OPCE_GRANICE } from '../data/rokovi.js';
+import { blockFor, isConfirmed, structureFor, OPCE_GRANICE } from '../data/rokovi.js';
 
-/** Najveći broj bodova testa. Vježba bez roka nosi bod po čestici. */
+/**
+ * Najveći broj bodova testa. Dok službeni zbroj roka nije potvrđen, i u vježbi bez roka,
+ * svaka čestica nosi jedan bod.
+ */
 export function getMaxBodovi(examKey, cestica) {
-  return blockFor(examKey, 'test')?.points ?? cestica;
+  return isConfirmed(examKey, 'test.points') ? blockFor(examKey, 'test').points : cestica;
+}
+
+export function getBodovi(examKey, correct, total) {
+  return Math.round(correct / Math.max(total, 1) * getMaxBodovi(examKey, total));
 }
 
 /** Ocjena prema donjim granicama za 2, 3, 4 i 5. */
@@ -54,9 +61,8 @@ export function scoreExam(qs, answers, examKey) {
     topic.correct += part.correct;
   }
   const pct = total > 0 ? Math.round(cor / total * 100) : 0;
-  const bodovi = Math.round(cor / Math.max(total, 1) * getMaxBodovi(examKey, total));
   return {
-    scores, parts, cor, total, pct, grade: getOcjena(pct, structureFor(examKey)?.granice), bodovi,
+    scores, parts, cor, total, pct, grade: getOcjena(pct, structureFor(examKey)?.granice), bodovi: getBodovi(examKey, cor, total),
     xpGain: calcXpGain(pct, total), topicBreakdown,
   };
 }

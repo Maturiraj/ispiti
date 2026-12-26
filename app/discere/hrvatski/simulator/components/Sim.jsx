@@ -4,7 +4,7 @@ import confetti from 'canvas-confetti';
 import { EXAMS, TOPIC_LABELS, TLBL } from '../hrvatskiSimulatorData';
 import { e, LL, chk, hasAns, lsSave, playWrongSound, xpProgress, getLevel, qIdentity, computeSecLeft } from '../utils/helpers';
 import { getMaxBodovi, scoreExam } from '../utils/scoring';
-import { blockFor } from '../data/rokovi';
+import { blockFor, isConfirmed } from '../data/rokovi';
 import { submitGrade, newAttemptId, gradeErrorMessage } from '@/lib/discere/grade-client';
 import { GRADE_AUTO_RETRY_MAX_SEC } from '@/lib/exam-secrets/grade-policy';
 import ShareStoryCard from '@/components/shared/ShareStoryCard';
@@ -478,6 +478,9 @@ function SimScreen({userId,exam,practice,examMode,onExit,onDone,onGoToExam,userD
     const manQ=reviewQs.filter(q=>!isAuto(q));
     const{cor,pct,bodovi,grade:g,xpGain}=outcome;
     const maxBodovi=getMaxBodovi(exam.key,outcome.total);
+    // Dok granice ili zbroj bodova roka nisu potvrđeni iz knjižice, to mora pisati uz rezultat.
+    const approximate=!isConfirmed(exam.key,"granice");
+    const pointsKnown=isConfirmed(exam.key,"test.points");
     const gc={5:"var(--green)",4:"var(--blue)",3:"var(--gold)",2:"var(--gold)",1:"var(--red)"}[g];
     const wrongAutoQ=autoQ.filter(q=>q.type==="mc"&&verdict(q)===false);
     // Ispitni mod je besplatan; zaključava se samo razrada rezultata.
@@ -493,7 +496,7 @@ function SimScreen({userId,exam,practice,examMode,onExit,onDone,onGoToExam,userD
       e("div",{className:"reshero"},
         e("div",{className:"gcirc"+(g>=4?" pulsing":""),style:{borderColor:gc,color:gc}},
           e("div",{className:"gnum"},g),
-          e("div",{className:"glbl"},"ocjena testa")),
+          e("div",{className:"glbl"},approximate?"okvirna ocjena":"ocjena testa")),
         e("h2",{style:{color:g>=4?"var(--green)":g===3?"var(--gold)":g===2?"#f97316":"var(--red)"}},
           g===5?"Savrseno!":g===4?"Izvrsno!":g===3?"Dobar rezultat!":g===2?"Polozeno — ima napretka":"Za ponavljanje"),
         e("p",{style:{color:"var(--muted)",fontSize:14}},exam.year+" — "+(exam.season==="ljeto"?"Ljetni":exam.season==="zima"?"Zimski":"Jesenski")+" rok",exam.razina&&e("span",{style:{marginLeft:8,fontSize:11,fontWeight:700,padding:"2px 8px",borderRadius:99,background:exam.razina==="A"?"var(--gold-d)":"var(--blue-d)",color:exam.razina==="A"?"var(--gold)":"var(--blue)"}},"Razina "+exam.razina)),
@@ -505,6 +508,8 @@ function SimScreen({userId,exam,practice,examMode,onExit,onDone,onGoToExam,userD
           e("span",{style:{fontWeight:700,color:gc}},bodovi+" / "+maxBodovi),
           e("span",{style:{color:"var(--muted)",fontSize:11}},"("+cor+" točnih od "+outcome.total+")")
         ),
+        !_isVirtual&&(approximate||!pointsKnown)&&e("p",{style:{color:"var(--muted)",fontSize:12,marginTop:8,lineHeight:1.5}},
+          [!pointsKnown&&"Bodovi su okvirni: svaki točan odgovor nosi jedan bod.",approximate&&"Ocjena je okvirna jer službene granice za ovaj rok nisu potvrđene."].filter(Boolean).join(" ")),
         percentile!==null&&e("p",{style:{color:"var(--muted)",fontSize:12.5,marginTop:8}},
           "Bolji/a od "+percentile+" % maturanata koji su rješavali ovaj ispit"),
       ),

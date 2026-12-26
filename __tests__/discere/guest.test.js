@@ -52,7 +52,8 @@ it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spr
   expect(res.status).toBe(200)
   const body = await res.json()
   // Ništa po zadatku: ni točno/netočno, ni službeni odgovor.
-  expect(Object.keys(body).sort()).toEqual(['cor','grade','pct','total'])
+  // Granice hrvatskog nisu potvrđene, pa uz ocjenu stoji da je okvirna.
+  expect(Object.keys(body).sort()).toEqual([...(subject === 'hrv' ? ['approximate'] : []),'cor','grade','pct','total'])
   expect(body.total).toBeGreaterThan(0)
   for(const season of ['jesen','ljeto']) {
     const other = rows.find(row=>row.key!==key && row.season===season)

@@ -8,8 +8,8 @@ function ProPaywallModal({feature,onClose}){
     esej:{
       icon:"✍️",
       title:"AI ocjenjivanje eseja",
-      desc:"Dobij detaljnu ocjenu po NCVVO kriterijima A–E s konkretnim savjetima za poboljšanje.",
-      bullets:["Ocjena po svakom kriteriju (A–E)","Što je dobro, što poboljšati","Zaključni komentar profesora"]
+      desc:"Dobij AI procjenu eseja s konkretnim savjetima za poboljšanje. To nije službena ocjena.",
+      bullets:["Sadržaj, kompozicija, stil i jezik zasebno","Što je dobro, što poboljšati","Zaključni komentar profesora"]
     },
     sazetak:{
       icon:"📝",

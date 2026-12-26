@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import * as source from '@/app/discere/hrvatski/simulator/data/exams/index.js'
 import { EXP_DISTRAKTORI } from '@/app/discere/hrvatski/simulator/data/distraktoriData.js'
 import * as publicIndex from '@/app/discere/hrvatski/simulator/hrvatskiSimulatorData.js'
+import { isConfirmed } from '@/app/discere/hrvatski/simulator/data/rokovi.js'
 import { hrvAdapter, PUBLIC_QUESTION_FIELDS } from '@/lib/exam-secrets/subjects/hrv'
 import { SECRET_FIELDS, stripQuestions } from '@/lib/exam-secrets'
 import { buildPublicData, DATA_DIR, serialize } from '../../scripts/qa/gen-hrv-index.mjs'
@@ -51,7 +52,12 @@ describe('hrvatski na poslužitelju', () => {
       for (const answers of answerSets(EXAMS[key])) {
         const { scores, parts: _parts, ...result } = hrvAdapter.score(stripQuestions(exam.qs, hrvAdapter.publicFields), secrets, answers, exam.meta)
         // Ispiti s povezivanjem namjerno daju drukčiji zbroj; njih provjerava idući test.
-        if (!EXAMS[key].qs.some(q => q.type === 'mat')) expect(result, key).toEqual(clientScore(EXAMS[key], answers))
+        if (!EXAMS[key].qs.some(q => q.type === 'mat')) {
+          const expected = clientScore(EXAMS[key], answers)
+          // Dok zbroj bodova roka nije potvrđen, bodovi su broj točnih čestica.
+          if (!isConfirmed(key, 'test.points')) expected.bodovi = expected.cor
+          expect(result, key).toEqual(expected)
+        }
         expect(Object.keys(scores)).toHaveLength(EXAMS[key].qs.length)
         compared += 1
       }

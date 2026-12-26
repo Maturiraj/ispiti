@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import rokovi from '@/app/discere/hrvatski/simulator/data/rokovi.json'
-import { blockFor, rokEseja, structureFor } from '@/app/discere/hrvatski/simulator/data/rokovi.js'
+import { blockFor, isConfirmed, minutesText, rokEseja, structureFor, wordsText } from '@/app/discere/hrvatski/simulator/data/rokovi.js'
 import { EXAM_STRUCTURE } from '@/lib/engleski-simulator/examStructure'
 import { EXAMS, ESEJI, SAZECI } from '@/app/discere/hrvatski/simulator/hrvatskiSimulatorData.js'
 import { scoreExam } from '@/app/discere/hrvatski/simulator/utils/scoring.js'
@@ -45,7 +45,23 @@ describe('podaci po roku', () => {
     const qs = Array.from({ length: 10 }, (_, i) => ({ id: String(i), type: 'mc', opts: ['a', 'b'], sol: { cl: 'A' } }))
     const answers = Object.fromEntries(qs.slice(0, 5).map(q => [q.id, 'A']))
     expect(scoreExam(qs, answers, '2024_ljeto').bodovi).toBe(Math.round(blockFor('2024_ljeto', 'test').points / 2))
+    // Nepotvrđen zbroj bodova: točno / ukupno čestica.
+    expect(isConfirmed('2010_zima_B', 'test.points')).toBe(false)
+    expect(scoreExam(qs, answers, '2010_zima_B').bodovi).toBe(5)
     expect(scoreExam(qs, answers)).toMatchObject({ bodovi: 5, total: 10, grade: 2 })
+  })
+
+  it('potvrđeno je samo ono što ima izvor, a ostalo se prikazuje kao okvirno', () => {
+    for (const [key, rok] of Object.entries(rokovi)) {
+      const names = [...rok.blocks.flatMap(({ id }) => [`${id}.minutes`, `${id}.points`]), 'granice']
+      if (names.some(name => isConfirmed(key, name))) expect(rok.izvor?.length, key).toBeGreaterThan(0)
+      for (const url of rok.izvor ?? []) expect(url).toMatch(/^https:\/\/www\.ncvvo\.hr\//)
+      expect(isConfirmed(key, 'test.minutes'), key).toBe(true)
+    }
+    expect(minutesText('2024_ljeto', 'test')).toBe('100 min')
+    expect(minutesText('2024_ljeto', 'esej')).toBe('okvirno 160 min')
+    expect(wordsText('2024_ljeto', 'esej')).toMatch(/^okvirno 440–\d+ riječi$/)
+    expect(isConfirmed('custom_session', 'granice')).toBe(false)
   })
 
   it('kod ne računa trajanje, bodove ni ocjenu iz godine', () => {

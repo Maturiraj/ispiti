@@ -629,7 +629,7 @@ function UputeModal({onClose}){
     ]},
     {icon:"🎮",title:"Načini vježbanja",items:[
       {label:"Ispitni mod",tip:"Timer prema trajanju testa u tom roku. Rješavaš bez povratnih informacija — baš kao na pravoj maturi. Na kraju vidiš detaljnu statistiku i pregled odgovora."},
-      {label:"Vježbanje",tip:"Bez timera. Nakon svakog odgovora odmah vidiš je li točan i možeš otvoriti AI objašnjenje. Idealno za učenje gradiva."},
+      {label:"Vježbanje",tip:"Bez timera. Provjera po zadatku, točni odgovori i objašnjenja otvaraju se nakon što ispit prvi put predaš. Prije toga vidiš samo ukupan rezultat."},
       {label:"Vježbaj po filteru",tip:"Odaberi temu, vrstu pitanja, godinu i osobnu težinu. Pitanja iz svih 64 ispita se miješaju i prilagođavaju tvojim slabostima."},
       {label:"Školski esej",tip:"Piši esej prema smjernicama NCVVO-a. AI profesor ocjenjuje sadržaj, kompoziciju, stil i jezik te daje ocjenu 1–5 s detaljnim komentarom."},
       {label:"Sažetak",tip:"Dostupno za ispite 2023–2025. Sažmi zadani tekst prema smjernicama. AI ocjenjuje sadržaj, jezik i kompoziciju."},
@@ -642,7 +642,7 @@ function UputeModal({onClose}){
       {label:"Osobna težina",tip:"Svako pitanje automatski dobiva kategoriju lako/srednje/teško na osnovu tvoje povijesti. Filtriranje po težini u filteru radi samo za tebe."},
     ]},
     {icon:"🎯",title:"Preporučeni redoslijed pripreme",items:[
-      {label:"1. Upoznaj format",tip:"Počni s najnovijim ispitima (2024–2025) u vježbanje modu da vidiš kakva pitanja i tekstove možeš očekivati."},
+      {label:"1. Upoznaj format",tip:"Počni s najnovijim ispitima (2024–2025) u ispitnom modu da vidiš kakva pitanja i tekstove možeš očekivati."},
       {label:"2. Prolazi kronološki",tip:"Rješavaj ispite od 2020. prema natrag. Stariji ispiti imaju nešto drugačiji format i pitanja — dobro je poznavati razlike."},
       {label:"3. Fokusiraj se na greške",tip:"Nakon svakog ispita klikni 'Vježbaj greške'. Pitanja koja griješiš više puta su tvoja slaba točka — vrati se na njih."},
       {label:"4. Filtriraj po temi",tip:"Kad identificiraš slabu temu (npr. morfologija), idi na Vježbaj po filteru i odaberi samo tu temu kroz sve dostupne godine."},

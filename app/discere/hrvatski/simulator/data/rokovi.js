@@ -9,9 +9,12 @@ import rokovi from './rokovi.json' with { type: 'json' };
  * Struktura roka, ili null za vježbu složenu od više ispita. Težina cjeline je njezin udio
  * u ukupnim bodovima ispita.
  *
+ * `izvor` su poveznice na pakete NCVVO-a iz kojih su podaci očitani
+ * (scripts/qa/hrv-rokovi-iz-knjizica.py).
+ *
  * @returns {{blocks: Array<{id: string, label: string, sections: string[], minutes: number,
  *   points: number, weight: number, minWords?: number, maxWords?: number}>,
- *   granice: number[], nepotvrdeno: string[]}|null}
+ *   granice: number[], nepotvrdeno: string[], izvor?: string[]}|null}
  */
 export function structureFor(examKey) {
   if (!Object.hasOwn(rokovi, examKey ?? '')) return null;
@@ -23,6 +26,25 @@ export function structureFor(examKey) {
 /** Jedna cjelina roka: "test", "esej" ili "sazetak". */
 export function blockFor(examKey, id) {
   return structureFor(examKey)?.blocks.find(block => block.id === id) ?? null;
+}
+
+/** Je li podatak roka (npr. "test.minutes" ili "granice") potvrđen iz knjižice. */
+export function isConfirmed(examKey, name) {
+  const rok = structureFor(examKey);
+  return !!rok && !rok.nepotvrdeno.includes(name);
+}
+
+/** "160 min", ili "okvirno 160 min" dok trajanje cjeline nije potvrđeno. */
+export function minutesText(examKey, id) {
+  const { minutes } = blockFor(examKey, id);
+  return `${isConfirmed(examKey, `${id}.minutes`) ? '' : 'okvirno '}${minutes} min`;
+}
+
+/** "440–900 riječi", uz istu oznaku. */
+export function wordsText(examKey, id) {
+  const { minWords, maxWords } = blockFor(examKey, id);
+  const sure = isConfirmed(examKey, `${id}.minWords`) && isConfirmed(examKey, `${id}.maxWords`);
+  return `${sure ? '' : 'okvirno '}${minWords}–${maxWords} riječi`;
 }
 
 /** Granice za vježbe koje nemaju vlastiti rok (približne). */

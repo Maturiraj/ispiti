@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect, Fragment } from 'react';
 import TEKSTOVI from '../../data/esejiTekstovi.json';
+import { minutesText, rokEseja, wordsText } from '../../data/rokovi';
 import { loadEssayKey, reviewText } from '../../utils/examsLoader';
 import { e, lsSave } from '../../utils/helpers';
 import { canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers';
@@ -281,7 +282,7 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
           "Razina " + (esej.razina || "B"))
       ),
       e("div", { className: "esej-hero-title" }, esej.naslov),
-      e("div", { className: "esej-hero-meta" }, "⏱ " + esej.trajanje + " minuta · " + esej.minRijeci + "–" + esej.maxRijeci + " riječi")
+      e("div", { className: "esej-hero-meta" }, "⏱ " + minutesText(rokEseja(esej), "esej") + " · " + wordsText(rokEseja(esej), "esej"))
     ),
     e("div", { className: "esej-tekstovi" },
       esej.tekstovi.map((t, i) =>
@@ -414,7 +415,7 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
         e("div", { style: { padding: "16px 20px" } },
           aiState === "idle" && e("div", null,
             e("p", { style: { fontSize: 13, color: "var(--muted)", marginBottom: 12 } },
-              "AI profesor ocjenjuje esej prema NCVVO kriterijima — sadržaj, kompoziciju, stil i jezik."),
+              "AI procjenjuje sadržaj, kompoziciju, stil i jezik. To nije službena ocjena."),
             aiLimitDostignut
               ? e("div", {
                 style: {
@@ -528,7 +529,7 @@ function SazetakListScreen({ onBack, onSazetak }) {
                 }, "Jedinstven ispit")
               ),
               e("div", { className: "esej-item-tema" }, s.tekstNaslov),
-              e("div", { style: { fontSize: 11, color: "var(--muted)", marginTop: 3 } }, "⏱ " + saz.trajanje + " min · " + saz.minRijeci + "–" + saz.maxRijeci + " riječi")
+              e("div", { style: { fontSize: 11, color: "var(--muted)", marginTop: 3 } }, "⏱ " + minutesText(rokEseja(s), "sazetak") + " · " + wordsText(rokEseja(s), "sazetak"))
             ),
             e("span", { className: "esej-item-arrow" }, "→")
           )
@@ -609,8 +610,8 @@ function SazetakMode({ sazetakKey, onBack, isPro, onPaywall, userAccess }) {
       e("div", { className: "esej-hero-label" }, "📝 Sažetak · " + saz.year + ". — " + (saz.season === "ljeto" ? "Ljetni" : "Jesenski") + " rok"),
       e("h2", { className: "esej-hero-title" }, saz.tekstNaslov),
       e("div", { style: { display: "flex", gap: 16, flexWrap: "wrap", marginTop: 12 } },
-        e("span", { style: { fontSize: 13, color: "var(--muted)" } }, "⏱ " + saz.trajanje + " min"),
-        e("span", { style: { fontSize: 13, color: "var(--muted)" } }, "📏 " + saz.minRijeci + "–" + saz.maxRijeci + " riječi")
+        e("span", { style: { fontSize: 13, color: "var(--muted)" } }, "⏱ " + minutesText(rokEseja(saz), "sazetak")),
+        e("span", { style: { fontSize: 13, color: "var(--muted)" } }, "📏 " + wordsText(rokEseja(saz), "sazetak"))
       )
     ),
     e("div", { style: { background: "var(--card)", border: "1px solid var(--border)", borderRadius: "var(--r)", padding: "20px", marginBottom: 20 } },
@@ -626,7 +627,7 @@ function SazetakMode({ sazetakKey, onBack, isPro, onPaywall, userAccess }) {
     e("button", {
       className: "btn btn-p", style: { width: "100%", padding: "14px", fontSize: 16, borderRadius: "var(--r)" },
       onClick: () => setStarted(true)
-    }, "▶ Počni pisati (" + saz.trajanje + " min)")
+    }, "▶ Počni pisati (" + minutesText(rokEseja(saz), "sazetak") + ")")
   );
 
   return e("div", { style: { maxWidth: 720, margin: "0 auto", padding: "16px 20px" } },

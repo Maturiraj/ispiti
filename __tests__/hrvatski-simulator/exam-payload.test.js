@@ -288,3 +288,33 @@ describe('povezivanje kroz rutu', () => {
     expect(body).not.toHaveProperty('scores')
   })
 })
+
+describe('ista predaja nakon ispravka ključa', () => {
+  it('vraća spremljeni rezultat i ishode po zadatku', async () => {
+    const { hrvAdapter } = await import('@/lib/exam-secrets/subjects/hrv')
+    const first = await (await grade()).json()
+    expect(first).toMatchObject({ cor: 62, total: 62, pct: 100 })
+    expect(mocks.db.table[0].question_results).toEqual(first.scores)
+    const secrets = await hrvAdapter.loadSecrets(EXAM)
+    const [id] = questionIds
+    const { sol } = secrets[id]
+    secrets[id].sol = { cl: [...'ABCD'].find(letter => letter !== sol.cl) }
+    // Baza ocjenu čuva kao tekst.
+    mocks.db.table[0].grade = String(mocks.db.table[0].grade)
+    vi.resetModules()
+    try {
+      const { hrvAdapter: fresh } = await import('@/lib/exam-secrets/subjects/hrv')
+      const copy = await fresh.loadSecrets(EXAM)
+      copy[id].sol = secrets[id].sol
+      const retry = await (await grade()).json()
+      expect(retry).not.toHaveProperty('repeated')
+      expect(retry).toMatchObject({ cor: 62, total: 62, pct: 100, grade: first.grade, bodovi: first.bodovi, xpGain: first.xpGain, scores: first.scores })
+      // Novi pokušaj je vježba i boduje se novim ključem.
+      const again = await (await grade({ attemptId: 'hrv-pokusaj-2' })).json()
+      expect(again).toMatchObject({ repeated: true, cor: 61 })
+    } finally {
+      secrets[id].sol = sol
+      vi.resetModules()
+    }
+  })
+})
