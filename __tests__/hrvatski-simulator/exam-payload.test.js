@@ -10,12 +10,14 @@ const SECRET = /"(sol|exp|distraktori|ocjenaKljuc)"/
 const correct = Object.fromEntries(EXAMS[EXAM].qs.map(q => [q.id, q.sol.cl]))
 const questionIds = EXAMS[EXAM].qs.map(q => String(q.id)).sort()
 
-const mocks = vi.hoisted(() => ({ tier: 'free', user: { id: 'u1' }, db: null, seen: new Set() }))
+const mocks = vi.hoisted(() => ({ ask: vi.fn(), aiOn: true, tier: 'free', user: { id: 'u1' }, db: null, seen: new Set() }))
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: mocks.user } }) }, ...mocks.db.client(mocks.user?.id ?? null) }),
 }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => mocks.db.admin }))
 vi.mock('@/lib/billing/subscriptions', () => ({ getUserTier: async () => mocks.tier }))
+vi.mock('@/lib/discere/simulator-ai', () => ({ AI_RATE_LIMIT_MS: 10_000, askSimulatorAi: mocks.ask }))
+vi.mock('@/lib/config/featureFlags', () => ({ isAiEndpointsEnabled: () => mocks.aiOn }))
 vi.mock('@/lib/rate-limit', () => {
   const checkRateLimit = async (user, route) => {
     const key = `${user}|${route}`
@@ -48,9 +50,10 @@ async function grade(body) {
     method: 'POST', body: JSON.stringify({ examKey: EXAM, examMode: true, attemptId: 'hrv-pokusaj-1', answers: correct, ...body }),
   }), { params: { subject: 'hrv' } })
 }
-async function essay(key = ESEJ, subject = 'hrv') {
-  const { GET } = await import('@/app/api/sim/[subject]/essay/[essayKey]/route')
-  return GET(request(), { params: { subject, essayKey: key } })
+const TEXT = 'riječ '.repeat(60)
+async function essay(key = ESEJ, subject = 'hrv', body = { text: TEXT }) {
+  const { POST } = await import('@/app/api/sim/[subject]/essay/[essayKey]/route')
+  return POST(request({ method: 'POST', body: JSON.stringify(body) }), { params: { subject, essayKey: key } })
 }
 async function submitted(subject = 'hrv') {
   const { GET } = await import('@/app/api/sim/[subject]/submitted/route')
@@ -187,5 +190,101 @@ describe('model-ključ eseja', () => {
     expect((await essay('toString')).status).toBe(404)
     expect((await essay(ESEJ, 'eng')).status).toBe(404)
     expect((await essay('../x')).status).toBe(400)
+  })
+})
+
+describe('predaja eseja i sažetka', () => {
+  const SAZETAK = '2024_ljeto'
+  const reply = value => mocks.ask.mockResolvedValue({ content: [{ text: typeof value === 'string' ? value : JSON.stringify(value) }] })
+  const essayReply = { sadrzaj: 7, kompozicija: 3, stil: 99, jezik: -2, ukupno: 20, ocjena: 4, pozitivno: ['a'], poboljsati: ['b'], komentar: 'c', kljuc: 'x' }
+  beforeEach(() => { mocks.ask.mockReset(); mocks.aiOn = true; mocks.tier = 'pro' })
+
+  it('bez predanog teksta nema ključa ni AI ocjene', async () => {
+    for (const body of [{}, { text: 'kratko' }, { text: 7 }, { text: '', review: true }]) {
+      const res = await essay(ESEJ, 'hrv', body)
+      expect(res.status).toBe(422)
+      expect(JSON.stringify(await res.json())).not.toContain('ocjenaKljuc')
+    }
+    expect((await essay(ESEJ, 'hrv', { text: 'riječ '.repeat(5000) })).status).toBe(400)
+    expect(mocks.ask).not.toHaveBeenCalled()
+  })
+
+  it('AI ocjena je samo Pro, i kad je Standard traži izravno', async () => {
+    mocks.tier = 'starter'
+    expect((await essay(ESEJ, 'hrv', { text: TEXT, review: true })).status).toBe(403)
+    mocks.tier = 'free'
+    expect((await essay(ESEJ, 'hrv', { text: TEXT, review: true })).status).toBe(403)
+    expect(mocks.ask).not.toHaveBeenCalled()
+  })
+
+  it('uputu slaže poslužitelj, a izlazi samo provjerena ocjena', async () => {
+    reply('```json\n' + JSON.stringify(essayReply) + '\n```')
+    const res = await essay(ESEJ, 'hrv', { text: TEXT, review: true, prompt: 'moja uputa' })
+    const body = await res.json()
+    const prompt = mocks.ask.mock.calls[0][0].messages[0].content
+    expect(prompt).toContain(ESEJI[ESEJ].ocjenaKljuc)
+    expect(prompt).toContain(TEXT.trim())
+    expect(prompt).not.toContain('moja uputa')
+    expect(body.review).toEqual({ sadrzaj: 7, kompozicija: 3, stil: 4, jezik: 0, ukupno: 14, najvise: 20, ocjena: 4, komentar: 'c', pozitivno: ['a'], poboljsati: ['b'] })
+    expect(JSON.stringify(body)).not.toContain('ZAHTJEVI ZA OCJENU')
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+  })
+
+  it('sažetak se ocjenjuje, a model-ključa nema', async () => {
+    reply({ sadrzaj: 4, jezik: 2, kompozicija: 1, pohvala: 'p', poboljsanje: 'q', komentar: 'k', duljina_ok: true })
+    const body = await (await essay(SAZETAK, 'hrv', { text: TEXT, review: true })).json()
+    expect(body.review).toMatchObject({ ukupno: 7, najvise: 10, duljina_ok: false, pohvala: 'p' })
+    expect(body).not.toHaveProperty('ocjenaKljuc')
+    expect((await essay(SAZETAK)).status).toBe(404)
+  })
+
+  it('neispravan odgovor, kvar i ugašen AI ne vraćaju ključ', async () => {
+    const send = () => { mocks.seen.clear(); return essay(ESEJ, 'hrv', { text: TEXT, review: true }) }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    reply('nije json')
+    expect((await send()).status).toBe(502)
+    reply({ ...essayReply, stil: 'puno' })
+    expect((await send()).status).toBe(502)
+    mocks.ask.mockRejectedValue(Object.assign(new Error('x'), { code: 'AI_BUDGET_EXCEEDED' }))
+    expect((await send()).status).toBe(429)
+    mocks.ask.mockRejectedValue(new Error('mreža'))
+    const res = await send()
+    expect(res.status).toBe(503)
+    expect(await res.json()).not.toHaveProperty('ocjenaKljuc')
+    mocks.aiOn = false
+    expect((await send()).status).toBe(503)
+    vi.restoreAllMocks()
+  })
+
+  it('drugi AI zahtjev prije isteka razmaka čeka', async () => {
+    reply(essayReply)
+    await essay(ESEJ, 'hrv', { text: TEXT, review: true })
+    const res = await essay(ESEJ, 'hrv', { text: TEXT, review: true })
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('42')
+  })
+})
+
+describe('povezivanje kroz rutu', () => {
+  const KEY = '2010_zima_B'
+  const { qs } = EXAMS[KEY]
+  const mat = qs.find(q => q.type === 'mat')
+  const all = Object.fromEntries(qs.map(q => [q.id, q.type === 'mat' ? Object.fromEntries(q.sol.pairs.map(p => [p.l, p.r])) : q.sol.cl]))
+  const partial = { ...all, [mat.id]: { ...all[mat.id], [mat.sol.pairs[0].l]: mat.opts.find(right => right !== mat.sol.pairs[0].r) } }
+
+  it('nakon predaje bodovi i čestice, u zapisu isti zbroj', async () => {
+    const body = await (await grade({ examKey: KEY, answers: partial })).json()
+    expect(body.cor).toBe(body.total - 1)
+    expect(body.parts[mat.id]).toEqual({ correct: mat.sol.pairs.length - 1, total: mat.sol.pairs.length })
+    expect(body.officialAnswers[mat.id]).toContain(' → ')
+    expect(mocks.db.table[0]).toMatchObject({ correct: body.cor, total: body.total })
+  })
+
+  it('vježba prije predaje ne odaje čestice', async () => {
+    mocks.tier = 'pro'
+    const body = await (await grade({ examKey: KEY, examMode: false, answers: partial })).json()
+    expect(body.awaitingSubmission).toBe(true)
+    expect(body).not.toHaveProperty('parts')
+    expect(body).not.toHaveProperty('scores')
   })
 })

@@ -2,6 +2,7 @@
 import React, { useState, useMemo, Fragment } from 'react';
 import { FixedSizeList } from 'react-window';
 import { EXAMS, ESEJI, SAZECI, TOPIC_LABELS, TOPIC_GROUPS } from '../hrvatskiSimulatorData';
+import { getRok } from '../data/rokovi';
 import { e, lsSave } from '../utils/helpers';
 import { PojmovnikModal } from './modals/Modals';
 
@@ -87,7 +88,7 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak}){
         e("p",null,"Rješavaj bez vremenskog ograničenja. Provjera po zadatku, točni odgovori i objašnjenja otvaraju se nakon što ispit prvi put predaš.")
       ),
       e("div",{className:"modecard",onClick:()=>onExamMode(selectedExamKey)},
-        e("h3",null,"🎓 Ispitni mod ("+(parseInt(baseParts[0])>=2017?"100":"72")+" min)"),
+        e("h3",null,"🎓 Ispitni mod ("+getRok(selectedExamKey)?.test.trajanjeMin+" min)"),
         e("p",null,"Simulacija stvarne mature s timerom. Odgovori se ocjenjuju na kraju. Testiraj se pod pritiskom.")
       ),
 
@@ -97,7 +98,7 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak}){
         onClick:()=>onEsej(aktualniEsejKey)
       },
         e("div",{style:{display:"flex",alignItems:"center",gap:10,marginBottom:8}},
-          e("h3",{style:{color:"var(--blue)",margin:0}},"✍️ Školski esej (160 min)"),
+          e("h3",{style:{color:"var(--blue)",margin:0}},"✍️ Školski esej ("+aktualniEsej.trajanje+" min)"),
           e("span",{style:{fontSize:10,fontWeight:700,padding:"2px 8px",borderRadius:99,
             background:razina==="A"?"var(--gold-d)":"var(--blue-d)",
             border:"1px solid "+(razina==="A"?"var(--gold-b)":"rgba(75,123,255,.3)"),
@@ -116,7 +117,7 @@ function ModeSelect({examKey,onExamMode,onPractice,onBack,onEsej,onSazetak}){
         onClick:()=>onSazetak&&onSazetak(baseKey)
       },
         e("div",{style:{display:"flex",alignItems:"center",gap:10,marginBottom:8}},
-          e("h3",{style:{color:"#6dca6d",margin:0}},"📝 Sažetak (80 min)")
+          e("h3",{style:{color:"#6dca6d",margin:0}},"📝 Sažetak ("+sazetakObj.trajanje+" min)")
         ),
         e("div",{style:{fontSize:13,color:"var(--muted)",marginBottom:10}},sazetakObj&&sazetakObj.tekstNaslov),
         e("div",{style:{fontSize:12,color:"var(--muted)"}},

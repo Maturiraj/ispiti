@@ -7,13 +7,14 @@ import { EXAMS } from '../hrvatskiSimulatorData';
 const TIMEOUT_MS = 20000;
 const CONCURRENCY = 6;
 
-async function getJson(url, message) {
+async function getJson(url, message, { timeoutMs = TIMEOUT_MS, ...init } = {}) {
   let res;
   try {
     res = await fetch(url, {
       credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-      signal: timeoutSignal(TIMEOUT_MS),
+      headers: { Accept: 'application/json', ...(init.body && { 'Content-Type': 'application/json' }) },
+      signal: timeoutSignal(timeoutMs),
+      ...init,
     });
   } catch (err) {
     throw new ExamLoadError(isAbortError(err) ? 'Dohvat je predugo trajao.' : 'Mreža nije dostupna.', 0);
@@ -62,8 +63,17 @@ export async function loadUnlockedExams() {
   return Object.fromEntries(Object.entries(exams).filter(([, exam]) => exam.keys === 'full'));
 }
 
-export async function loadEssayKey(essayKey) {
-  return (await getJson(`/api/sim/hrv/essay/${encodeURIComponent(essayKey)}`, 'Model-ključ se ne može učitati.')).ocjenaKljuc;
+const submitText = (key, body, message, timeoutMs) => getJson(`/api/sim/hrv/essay/${encodeURIComponent(key)}`, message,
+  { method: 'POST', body: JSON.stringify(body), timeoutMs });
+
+/** Model-ključ eseja, uz predani tekst. */
+export async function loadEssayKey(key, text) {
+  return (await submitText(key, { text }, 'Model-ključ se ne može učitati.')).ocjenaKljuc;
+}
+
+/** AI ocjena eseja ili sažetka. Uputu i kriterije slaže poslužitelj. */
+export function reviewText(key, text) {
+  return submitText(key, { text, review: true }, 'AI ocjena trenutno nije dostupna.', 60000);
 }
 
 /** Odbaci dohvaćene ispite, npr. pri promjeni računa: vježba nosi rješenja tog učenika. */

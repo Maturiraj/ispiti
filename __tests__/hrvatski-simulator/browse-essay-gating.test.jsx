@@ -187,12 +187,10 @@ describe('EssayScreens — model-ključ eseja je Standard sadržaj', () => {
   });
 
   it('Pro nakon ocjene može preraditi esej i ponovno ga ocijeniti', async () => {
-    const prompts = [];
-    const base = global.fetch;
+    const sent = [];
     global.fetch = vi.fn(async (url, init) => {
-      if (url !== '/api/ai-simulator') return base(url);
-      prompts.push(JSON.parse(init.body).messages[0].content);
-      return json({ content: [{ text: JSON.stringify({ ukupno: 15, ocjena: 4, komentar: 'Ocjena ' + prompts.length }) }] });
+      sent.push({ url, ...JSON.parse(init.body) });
+      return json({ ocjenaKljuc: MODEL_KLJUC, review: { ukupno: 15, najvise: 20, ocjena: 4, komentar: 'Ocjena ' + sent.length } });
     });
     render(<EssayMode esejKey="2019_ljeto_esej_A" onBack={() => {}} userData={{}} isPro={true} onPaywall={() => {}}
       userAccess={{ subscriptionTier: 'pro', isLoggedIn: true }} />);
@@ -200,7 +198,9 @@ describe('EssayScreens — model-ključ eseja je Standard sadržaj', () => {
     fireEvent.change(polje(), { target: { value: 'prva '.repeat(60) } });
     fireEvent.click(screen.getByText(/Završi i ocijeni esej/));
     await screen.findByText('Ocjena 1');
-    expect(prompts[0]).toContain(MODEL_KLJUC);
+    // Preglednik šalje samo tekst; uputu, ključ i kriterije slaže poslužitelj.
+    expect(sent[0]).toEqual({ url: '/api/sim/hrv/essay/2019_ljeto_esej_A', text: 'prva '.repeat(60), review: true });
+    expect(screen.getByText('15 / 20')).toBeTruthy();
     expect(polje().disabled).toBe(true);
 
     fireEvent.click(screen.getByText(/Preradi esej/));
@@ -208,7 +208,7 @@ describe('EssayScreens — model-ključ eseja je Standard sadržaj', () => {
     fireEvent.change(polje(), { target: { value: 'druga '.repeat(60) } });
     fireEvent.click(screen.getByText(/Završi i ocijeni esej/));
     await screen.findByText('Ocjena 2');
-    expect(prompts[1]).toContain('druga druga');
+    expect(sent[1].text).toContain('druga druga');
     expect(screen.getByText('1 / 3 preostalo danas')).toBeTruthy();
   });
 });

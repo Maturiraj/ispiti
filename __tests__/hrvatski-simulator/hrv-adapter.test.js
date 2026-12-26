@@ -49,8 +49,9 @@ describe('hrvatski na poslužitelju', () => {
       const exam = await hrvAdapter.loadPublic(key)
       const secrets = await hrvAdapter.loadSecrets(key)
       for (const answers of answerSets(EXAMS[key])) {
-        const { scores, ...result } = hrvAdapter.score(stripQuestions(exam.qs, hrvAdapter.publicFields), secrets, answers, exam.meta)
-        expect(result, key).toEqual(clientScore(EXAMS[key], answers))
+        const { scores, parts: _parts, ...result } = hrvAdapter.score(stripQuestions(exam.qs, hrvAdapter.publicFields), secrets, answers, exam.meta)
+        // Ispiti s povezivanjem namjerno daju drukčiji zbroj; njih provjerava idući test.
+        if (!EXAMS[key].qs.some(q => q.type === 'mat')) expect(result, key).toEqual(clientScore(EXAMS[key], answers))
         expect(Object.keys(scores)).toHaveLength(EXAMS[key].qs.length)
         compared += 1
       }
@@ -58,19 +59,37 @@ describe('hrvatski na poslužitelju', () => {
     expect(compared).toBe(64 * 9)
   })
 
-  it('povezivanje ima točno ili netočno, ali ne ulazi u ocjenu', async () => {
+  it('povezivanje se boduje po čestici i ulazi u rezultat', async () => {
     let found = 0
     for (const key of keys) {
       const mat = EXAMS[key].qs.filter(q => q.type === 'mat')
       if (!mat.length) continue
       found += mat.length
       const exam = await hrvAdapter.loadPublic(key)
-      const answers = Object.fromEntries(mat.map(q => [q.id, right(q)]))
-      const result = hrvAdapter.score(exam.qs, await hrvAdapter.loadSecrets(key), answers, exam.meta)
-      for (const q of mat) expect(result.scores[q.id]).toBe(true)
-      expect(result).toMatchObject({ cor: 0, total: EXAMS[key].qs.length - mat.length })
+      const secrets = await hrvAdapter.loadSecrets(key)
+      const pairs = mat.reduce((sum, q) => sum + q.sol.pairs.length, 0)
+      const total = EXAMS[key].qs.length - mat.length + pairs
+      const full = hrvAdapter.score(exam.qs, secrets, Object.fromEntries(mat.map(q => [q.id, right(q)])), exam.meta)
+      expect(full).toMatchObject({ cor: pairs, total })
+      for (const q of mat) expect(full.scores[q.id]).toBe(true)
+      // Jedan pogrešan par oduzima samo svoj bod.
+      const [first] = mat
+      const partial = { ...right(first), [first.sol.pairs[0].l]: 'x' }
+      const result = hrvAdapter.score(exam.qs, secrets, { [first.id]: partial }, exam.meta)
+      const count = first.sol.pairs.length
+      expect(result).toMatchObject({ cor: count - 1, total, parts: { [first.id]: { correct: count - 1, total: count } } })
+      expect(result.scores[first.id]).toBe(false)
+      for (const bad of [null, 'A', [], 7, { __proto__: null }]) {
+        expect(hrvAdapter.score(exam.qs, secrets, { [first.id]: bad }, exam.meta).cor).toBe(0)
+      }
     }
     expect(found).toBe(3)
+  })
+
+  it('zadatak bez ključa ne ulazi ni u bodove ni u najveći zbroj', () => {
+    const qs = [{ id: '1', type: 'mc', opts: ['a', 'b'] }, { id: '2', type: 'mc', opts: ['a', 'b'] }]
+    const result = hrvAdapter.score(qs, { 1: { sol: { cl: 'A' } }, 2: {} }, { 1: 'A', 2: 'A' })
+    expect(result).toMatchObject({ cor: 1, total: 1, pct: 100, scores: { 1: true, 2: null } })
   })
 
   it('javni ispit ima sve zadatke, tekstualne id-eve i nijedno tajno polje', async () => {
@@ -99,8 +118,8 @@ describe('hrvatski na poslužitelju', () => {
   })
 
   it('model-ključ eseja daje samo poslužitelj', async () => {
-    for (const key of Object.keys(ESEJI)) expect(await hrvAdapter.loadEssayKey(key)).toBe(ESEJI[key].ocjenaKljuc)
-    expect(await hrvAdapter.loadEssayKey('nema')).toBeNull()
+    for (const key of Object.keys(ESEJI)) expect((await hrvAdapter.loadWriting(key)).source.ocjenaKljuc).toBe(ESEJI[key].ocjenaKljuc)
+    expect(await hrvAdapter.loadWriting('nema')).toBeNull()
   })
 })
 

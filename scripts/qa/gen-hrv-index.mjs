@@ -11,6 +11,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { getRok, rokEseja } from '../../app/discere/hrvatski/simulator/data/rokovi.js'
 
 export const DATA_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'app/discere/hrvatski/simulator/data',
@@ -25,6 +26,13 @@ const pick = (source, fields) => Object.fromEntries(
 )
 const mapValues = (map, fn) => Object.fromEntries(Object.entries(map).map(([key, value]) => [key, fn(value)]))
 
+/** Trajanje i broj riječi vode se po roku, u rokovi.json. */
+function withRok(entry, part) {
+  const rok = getRok(rokEseja(entry))?.[part]
+  if (!rok) throw new Error(`rokovi.json nema podatke: ${entry.key} (${part})`)
+  return { ...entry, trajanje: rok.trajanjeMin, minRijeci: rok.minRijeci, maxRijeci: rok.maxRijeci }
+}
+
 function examEntry(exam) {
   const topics = {}
   for (const q of exam.qs) if (q.topic) topics[q.topic] = (topics[q.topic] || 0) + 1
@@ -36,12 +44,12 @@ export function buildPublicData({ TLBL, XP_LEVELS, LEVEL_NAMES, TOPIC_LABELS, TO
     'simulatorIndex.json': {
       TLBL, XP_LEVELS, LEVEL_NAMES, TOPIC_LABELS, TOPIC_GROUPS,
       EXAMS: mapValues(EXAMS, examEntry),
-      ESEJI: mapValues(ESEJI, esej => pick(esej, ESEJ_FIELDS)),
-      SAZECI: mapValues(SAZECI, sazetak => pick(sazetak, SAZETAK_FIELDS)),
+      ESEJI: mapValues(ESEJI, esej => pick(withRok(esej, 'esej'), ESEJ_FIELDS)),
+      SAZECI: mapValues(SAZECI, sazetak => pick(withRok(sazetak, 'sazetak'), SAZETAK_FIELDS)),
     },
     'esejiTekstovi.json': {
-      ESEJI: mapValues(ESEJI, esej => pick(esej, [...ESEJ_FIELDS, 'polaznoP', 'tekstovi', 'smjernice'])),
-      SAZECI: mapValues(SAZECI, sazetak => pick(sazetak, [...SAZETAK_FIELDS, 'tekst', 'smjernice'])),
+      ESEJI: mapValues(ESEJI, esej => pick(withRok(esej, 'esej'), [...ESEJ_FIELDS, 'polaznoP', 'tekstovi', 'smjernice'])),
+      SAZECI: mapValues(SAZECI, sazetak => pick(withRok(sazetak, 'sazetak'), [...SAZETAK_FIELDS, 'tekst', 'smjernice'])),
     },
   }
 }

@@ -914,7 +914,7 @@ function DisclaimerModal({onClose}){
       e("div",{className:"dm-section"},
         e("p",null,
           e("strong",null,"Što simulator nudi: "),
-          "ispitni mod s timerom, vježbanje s trenutnim povratnim informacijama, vježbanje po temi i težini, školski esej (160 min) s AI ocjenjivanjem, sažetak teksta (80 min) s AI ocjenjivanjem, praćenje grešaka, sustav spremanja pitanja, XP i streak sustav."
+          "ispitni mod s timerom, vježbanje s trenutnim povratnim informacijama, vježbanje po temi i težini, školski esej s AI ocjenjivanjem, sažetak teksta s AI ocjenjivanjem, praćenje grešaka, sustav spremanja pitanja, XP i streak sustav."
         ),
         e("p",null,
           e("strong",null,"Ispitna pitanja "),

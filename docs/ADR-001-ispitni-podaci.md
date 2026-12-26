@@ -102,6 +102,21 @@ učenik može odbaciti; u ostalim slučajevima nacrt ostaje.
 `lib/exam-secrets/awarded.js`. Poslužitelj ih boduje kao točne i bez odgovora, a učenik nakon
 predaje uz njih vidi kratku napomenu. Njegov spremljeni odgovor ostaje nepromijenjen.
 
+**Hrvatski: bodovi i trajanje.** Trajanje, bodove i granice ocjena svakog roka navodi samo
+`app/discere/hrvatski/simulator/data/rokovi.json`. Vrijednost s popisa `nepotvrdeno` još nije
+provjerena u knjižici tog roka. Povezivanje nosi bod po paru, a zadatak bez ključa ne ulazi ni u
+bodove ni u najveći zbroj.
+
+**Esej i sažetak.** Učenik šalje tekst na `POST /api/sim/hrv/essay/<ključ>`. Uz predani tekst
+Standard dobiva model-ključ, a Pro i AI ocjenu. Uputu i kriterije slaže poslužitelj i oni ne izlaze.
+Tekst se ne sprema, a AI ocjena je procjena i ne zbraja se s testom.
+
+**Ponovni izračun.** `lib/exam-secrets/rescore.js` iz spremljenih odgovora računa novi rezultat kad
+se ključ ispravi i vraća samo zapise koji se mijenjaju. Ne piše u bazu. Za primjenu treba migracija:
+`exam_version text` (verzija ključa pri bodovanju), `rescored_at timestamptz` i
+`original_result jsonb` (prvi `pct`, `grade`, `correct` i `total`). Zapis mijenja samo poslužitelj,
+a učenik dobiva obavijest. Odgovori, XP i vrijeme predaje ostaju isti.
+
 **Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva
 samo ocjenu i bodove, bez rezultata po zadatku i službenih odgovora, i ne sprema se, pa u
 percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog

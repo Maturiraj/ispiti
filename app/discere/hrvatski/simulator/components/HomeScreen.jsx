@@ -628,11 +628,11 @@ function UputeModal({onClose}){
       {tip:"Sva pitanja, odgovori i eseji preuzeti su iz originalnih NCVVO ispita — isti materijal koji se pojavljuje na pravoj državnoj maturi."},
     ]},
     {icon:"🎮",title:"Načini vježbanja",items:[
-      {label:"Ispitni mod",tip:"Timer 100 min (stariji ispiti 72 min). Rješavaš bez povratnih informacija — baš kao na pravoj maturi. Na kraju vidiš detaljnu statistiku i pregled odgovora."},
+      {label:"Ispitni mod",tip:"Timer prema trajanju testa u tom roku. Rješavaš bez povratnih informacija — baš kao na pravoj maturi. Na kraju vidiš detaljnu statistiku i pregled odgovora."},
       {label:"Vježbanje",tip:"Bez timera. Nakon svakog odgovora odmah vidiš je li točan i možeš otvoriti AI objašnjenje. Idealno za učenje gradiva."},
       {label:"Vježbaj po filteru",tip:"Odaberi temu, vrstu pitanja, godinu i osobnu težinu. Pitanja iz svih 64 ispita se miješaju i prilagođavaju tvojim slabostima."},
-      {label:"Školski esej",tip:"Piši esej prema smjernicama NCVVO-a (160 min). AI profesor ocjenjuje sadržaj, kompoziciju, stil i jezik te daje ocjenu 1–5 s detaljnim komentarom."},
-      {label:"Sažetak",tip:"Dostupno za ispite 2023–2025. Sažmi zadani tekst u 200–250 riječi. AI ocjenjuje sadržaj, jezik i kompoziciju (0–10 bodova)."},
+      {label:"Školski esej",tip:"Piši esej prema smjernicama NCVVO-a. AI profesor ocjenjuje sadržaj, kompoziciju, stil i jezik te daje ocjenu 1–5 s detaljnim komentarom."},
+      {label:"Sažetak",tip:"Dostupno za ispite 2023–2025. Sažmi zadani tekst prema smjernicama. AI ocjenjuje sadržaj, jezik i kompoziciju."},
     ]},
     {icon:"📊",title:"Analitika i praćenje napretka",items:[
       {label:"XP i razine",tip:"Za svako riješeno pitanje i ispit dobiješ XP bodove. Skupljaj XP i napreduj kroz razine — od Početnika do Majstora."},

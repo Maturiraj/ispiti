@@ -1,8 +1,8 @@
 'use client';
 import React, { useState, useEffect, Fragment } from 'react';
 import TEKSTOVI from '../../data/esejiTekstovi.json';
-import { loadEssayKey } from '../../utils/examsLoader';
-import { e, lsSave, postAi } from '../../utils/helpers';
+import { loadEssayKey, reviewText } from '../../utils/examsLoader';
+import { e, lsSave } from '../../utils/helpers';
 import { canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers';
 import LockedResultsBlock from '@/components/discere/paywall/LockedResultsBlock';
 
@@ -138,7 +138,7 @@ function EssayListScreen({ onBack, onEsej }) {
     e("div", { style: { maxWidth: 720, margin: "0 auto", padding: "24px 20px 80px" } },
       e("div", { style: { fontFamily: "var(--fh)", fontSize: 26, marginBottom: 6 } }, "Školski esej"),
       e("div", { style: { fontSize: 14, color: "var(--muted)", marginBottom: 24, lineHeight: 1.6 } },
-        "Ispit traje 160 minuta. Pišeš esej od 350 do 500 riječi na temelju zadanih tekstova i smjernica."),
+        "Pišeš esej na temelju zadanih tekstova i smjernica. Trajanje i broj riječi pišu uz svaki rok."),
       e("div", { style: { background: "var(--s1)", border: "1px solid var(--bdr)", borderRadius: "var(--rr)", overflow: "hidden", marginBottom: 24 } },
         eseji.map((esej, i) =>
           e("div", { key: esej.key, className: "esej-item", onClick: () => onEsej(esej.key) },
@@ -192,7 +192,7 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
 
   async function getKljuc() {
     if (kljuc) return kljuc;
-    const loaded = await loadEssayKey(esejKey);
+    const loaded = await loadEssayKey(esejKey, tekst);
     setKljuc(loaded);
     return loaded;
   }
@@ -249,66 +249,20 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
   async function ocijeniEsej() {
     if (!tekst || wc < 50) return;
     if (aiLimitDostignut) return;
-    // Obrana u dubinu: ključ za ocjenjivanje ulazi u prompt, pa se AI poziv ne smije
-    // sastaviti bez prava na razradu (gumb je već PRO-gated, ovo je druga brava).
     if (!canSeeKljuc) { onPaywall && onPaywall("esej"); return; }
-    // Ocjenjivanje završava pisanje, ali tek kad ključ stigne; esej se zatim može preraditi.
+    // Uputu, ključ i kriterije slaže poslužitelj; preglednik šalje samo tekst.
+    // Ocjena završava pisanje, ali tek kad stigne; esej se zatim može preraditi.
     setAiState("loading");
     setAiError("");
-    let ocjenaKljuc;
-    try { ocjenaKljuc = await getKljuc(); }
-    catch (err) { setAiError(err.message); setAiState("error"); return; }
-    setDone(true);
-    // Polazne tekstove kratimo (ključ + smjernice + učenikov esej nose ocjenu) da
-    // prompt stane u dopuštenu duljinu poruke proxyja.
-    const tekstoviStr = esej.tekstovi.map(t => "=== " + t.naslov + " ===\n" + (t.tekst || "").substring(0, 1200)).join("\n\n");
-    const smjerniceStr = esej.smjernice.map((s, i) => (i + 1) + ". " + s).join("\n");
-    const isRazinaA = esej.razina === "A";
-    const razinaLabel = isRazinaA ? "viša razina (A)" : "osnovna razina (B)";
-    const sadrzajKriterij = isRazinaA
-      ? "Sadržaj i interpretacija (0–8 bodova): književnopovijesni kontekst, usporedba s tekstovima iste tematike, dubina analize, originalnost stava, preciznost citata"
-      : "Sadržaj i interpretacija (0–8 bodova): obuhvaćenost smjernica, razumijevanje tekstova, argumentacija";
-    const prompt = `Ti si iskusni profesor hrvatskog jezika koji ocjenjuje školski esej za državnu maturu (${razinaLabel}).
-
-ZADANI TEKSTOVI:
-${tekstoviStr}
-
-SMJERNICE ZA ESEJ:
-${smjerniceStr}
-
-KLJUČ ZA OCJENJIVANJE:
-${ocjenaKljuc}
-
-ESEJ UČENIKA (${wc} riječi):
-${tekst}
-
-ZAHTJEVI ZA OCJENU (${razinaLabel} — maks. 20 bodova):
-- ${sadrzajKriterij}
-- Kompozicija (0–4 boda): uvod/razrada/zaključak, logičnost, kohezija
-- Stil i izražajnost (0–4 boda): bogatstvo rječnika, stilske figure, varijabilnost rečenica
-- Jezik i pravopis (0–4 boda): gramatika, pravopis, interpunkcija
-${isRazinaA ? "\nNapomena: Ovo je viša razina (A) — očekuje se šira književnopovijesna kontekstualizacija, usporedba s drugim djelima i originalan kritički stav." : ""}
-Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
-{
-  "ukupno": <broj 0-20>,
-  "sadrzaj": <broj 0-8>,
-  "kompozicija": <broj 0-4>,
-  "stil": <broj 0-4>,
-  "jezik": <broj 0-4>,
-  "ocjena": <broj 1-5>,
-  "pozitivno": ["<što je dobro 1>", "<što je dobro 2>", "<što je dobro 3>"],
-  "poboljsati": ["<što popraviti 1>", "<što popraviti 2>"],
-  "komentar": "<2-3 rečenice sveobuhvatnog komentara na hrvatskom>"
-}`;
-    const r = await postAi(prompt, { maxTokens: 1000 });
-    if (!r.ok) { setAiError(r.error || "Greška pri ocjenjivanju."); setAiState("error"); return; }
     try {
-      const clean = r.text.split("```json").join("").split("```").join("").trim();
-      setAiResult(JSON.parse(clean));
+      const res = await reviewText(esejKey, tekst);
+      setKljuc(res.ocjenaKljuc);
+      setDone(true);
+      setAiResult(res.review);
       setAiState("done");
       incEsejAiUsage();              // broji tek nakon uspjeha
       setAiUsage(getEsejAiUsage());
-    } catch (e) { setAiError("AI je vratio neočekivani format. Pokušaj ponovo."); setAiState("error"); }
+    } catch (err) { setAiError(err.message); setAiState("error"); }
   }
 
   if (!started) return e("div", { style: { maxWidth: 720, margin: "0 auto", padding: "40px 20px" } },
@@ -430,7 +384,7 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
           className: "esej-ta",
           placeholder: "Ovdje piši školski esej. Svakako napiši uvod, razradu i zaključak.\n\nMinimalno " + esej.minRijeci + " riječi, maksimalno " + esej.maxRijeci + " riječi.",
           value: tekst,
-          disabled: done,
+          disabled: done || aiState === "loading",
           onChange: ev => setTekst(ev.target.value)
         }),
         e("div", { className: "esej-wc" },
@@ -501,9 +455,9 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
                 e("div", { style: { fontSize: 11, color: "var(--muted)", marginTop: 2 } }, "Ocjena")
               ),
               e("div", { style: { flex: 1 } },
-                e("div", { style: { fontSize: 28, fontWeight: 800, color: "var(--blue)", fontFamily: "var(--fh)", marginBottom: 4 } }, (aiResult.ukupno || 0) + " / 20"),
+                e("div", { style: { fontSize: 28, fontWeight: 800, color: "var(--blue)", fontFamily: "var(--fh)", marginBottom: 4 } }, (aiResult.ukupno || 0) + " / " + aiResult.najvise),
                 e("div", { style: { height: 8, background: "var(--s3)", borderRadius: 99, overflow: "hidden" } },
-                  e("div", { style: { height: "100%", width: ((aiResult.ukupno || 0) / 20 * 100) + "%", background: "var(--blue)", borderRadius: 99, transition: "width 1s ease" } })
+                  e("div", { style: { height: "100%", width: ((aiResult.ukupno || 0) / aiResult.najvise * 100) + "%", background: "var(--blue)", borderRadius: 99, transition: "width 1s ease" } })
                 )
               )
             ),
@@ -557,7 +511,7 @@ function SazetakListScreen({ onBack, onSazetak }) {
     e("div", { style: { maxWidth: 720, margin: "0 auto", padding: "24px 20px 80px" } },
       e("div", { style: { fontFamily: "var(--fh)", fontSize: 26, marginBottom: 6 } }, "Pisanje sažetka"),
       e("div", { style: { fontSize: 14, color: "var(--muted)", marginBottom: 24, lineHeight: 1.6 } },
-        "Ispit traje 80 minuta. Sažimaš zadani neknjiževni tekst u 200–250 riječi prateći smjernice. Dostupno za ispite od 2023. godine."),
+        "Sažimaš zadani neknjiževni tekst prateći smjernice. Dostupno za ispite od 2023. godine."),
       e("div", { style: { background: "var(--s1)", border: "1px solid var(--bdr)", borderRadius: "var(--rr)", overflow: "hidden", marginBottom: 24 } },
         sazeci.map((s, i) =>
           e("div", { key: s.key, className: "esej-item", onClick: () => onSazetak(s.key) },
@@ -574,7 +528,7 @@ function SazetakListScreen({ onBack, onSazetak }) {
                 }, "Jedinstven ispit")
               ),
               e("div", { className: "esej-item-tema" }, s.tekstNaslov),
-              e("div", { style: { fontSize: 11, color: "var(--muted)", marginTop: 3 } }, "⏱ 80 min · 200–250 riječi")
+              e("div", { style: { fontSize: 11, color: "var(--muted)", marginTop: 3 } }, "⏱ " + saz.trajanje + " min · " + saz.minRijeci + "–" + saz.maxRijeci + " riječi")
             ),
             e("span", { className: "esej-item-arrow" }, "→")
           )
@@ -637,47 +591,12 @@ function SazetakMode({ sazetakKey, onBack, isPro, onPaywall, userAccess }) {
     if (!tekst.trim() || aiState === "loading") return;
     if (aiLimitDostignut) { setAiState("idle"); return; }
     setAiState("loading"); setAiResult(null); setAiError("");
-    const smjerniceStr = saz.smjernice.map((s, i) => (i + 1) + ". " + s).join("\n");
-    const prompt = `Ti si iskusni profesor hrvatskog jezika koji ocjenjuje sažetak za državnu maturu.
-
-POLAZNI TEKST:
-${saz.tekstNaslov}
-
-${(saz.tekst || "").substring(0, 5000)}
-
-SMJERNICE ZA SAŽETAK:
-${smjerniceStr}
-
-SAŽETAK UČENIKA (${wc} riječi):
-${tekst}
-
-ZAHTJEVI ZA OCJENU (maks. 10 bodova):
-- Sadržaj: jesu li obuhvaćene sve smjernice (opći podaci, namjena, tema, osnovne misli, autorov stav) — 0–5 bodova
-- Jezična točnost: gramatika, pravopis, interpunkcija — 0–3 boda
-- Kompozicija i stil: vlastitim riječima, jasnoća, kohezija — 0–2 boda
-
-Duljina: ${wc} riječi (zahtjev: ${saz.minRijeci}–${saz.maxRijeci} — ${!minOk ? "PREKRATKO" : !maxOk ? "PREDUGO" : "OK"})
-
-Odgovori ISKLJUČIVO u JSON formatu:
-{
-  "ukupno": <0-10>,
-  "sadrzaj": <0-5>,
-  "jezik": <0-3>,
-  "kompozicija": <0-2>,
-  "duljina_ok": ${minOk && maxOk},
-  "pohvala": "<jedna rečenica što je dobro>",
-  "poboljsanje": "<jedna rečenica što popraviti>",
-  "komentar": "<2-3 rečenice detaljnog komentara>"
-}`;
-    const r = await postAi(prompt, { maxTokens: 800 });
-    if (!r.ok) { setAiError(r.error || "Greška pri ocjenjivanju."); setAiState("error"); return; }
     try {
-      const clean = r.text.split("```json").join("").split("```").join("").trim();
-      setAiResult(JSON.parse(clean));
+      setAiResult((await reviewText(sazetakKey, tekst)).review);
       setAiState("done");
       setAiUsage(u => ({ ...u, count: (u.count || 0) + 1 }));
       incEsejAiUsage();
-    } catch (e) { setAiError("AI je vratio neočekivani format. Pokušaj ponovo."); setAiState("error"); }
+    } catch (err) { setAiError(err.message); setAiState("error"); }
   }
 
   const mm = String(Math.floor(secLeft / 60)).padStart(2, "0");
@@ -775,7 +694,7 @@ Odgovori ISKLJUČIVO u JSON formatu:
         e("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 } },
           e("span", { style: { fontSize: 16, fontWeight: 700 } }, "Ocjena AI profesora"),
           e("span", { style: { fontSize: 28, fontWeight: 800, color: aiResult.ukupno >= 8 ? "var(--green)" : aiResult.ukupno >= 5 ? "var(--gold)" : "var(--red)" } },
-            aiResult.ukupno + "/10")
+            aiResult.ukupno + "/" + aiResult.najvise)
         ),
         e("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 } },
           e("div", { style: { flex: 1, minWidth: 120, background: "var(--bg)", borderRadius: 8, padding: "10px 14px" } },

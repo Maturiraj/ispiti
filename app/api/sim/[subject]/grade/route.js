@@ -352,7 +352,11 @@ function buildBody(result, paid) {
   }
   if (result.serverSaved === false) body.serverSaved = false
   if (paid && result.details) body.details = result.details
-  if (result.officialAnswers) body.officialAnswers = result.officialAnswers
+  if (result.officialAnswers) {
+    body.officialAnswers = result.officialAnswers
+    // Točne čestice povezivanja: samo uz službene odgovore, dakle nakon predaje.
+    if (isPlainObject(result.parts)) body.parts = result.parts
+  }
   // Bodovi po pitanju (canonical: { earned, possible }). Predmet koji ih nema
   // (engleski nema bodove po pitanju) polje ne dobiva.
   //

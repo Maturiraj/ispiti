@@ -1,55 +1,62 @@
 // Ocjena testa iz hrvatskog. Isti izračun koriste poslužitelj (lib/exam-secrets/subjects/hrv.js)
 // i lokalne vježbe složene od više ispita, pa se rezultat ne može razići.
 import { chk } from './qcore.js';
+import { getRok, OPCE_GRANICE } from '../data/rokovi.js';
 
-/** Bodovna skala prema ispitnim katalozima NCVVO-a. */
-export function getIspitInfo(year, mcPitanja) {
-  const y = year || 0;
-  if (y >= 2023) return { mcBod: 62, esejBod: 30, sazBod: 18, ukupno: 110, mcPitanja };
-  if (y >= 2017) return { mcBod: 80, esejBod: 60, ukupno: 140, mcPitanja };
-  if (y >= 2010) return { mcBod: 72, esejBod: 50, ukupno: 122, mcPitanja };
-  return { mcBod: 60, esejBod: 40, ukupno: 100, mcPitanja };
+/** Najveći broj bodova testa. Vježba bez roka nosi bod po čestici. */
+export function getMaxBodovi(examKey, cestica) {
+  return getRok(examKey)?.test.bodovi ?? cestica;
 }
 
-/** Ocjenske granice (aproksimacija, mijenjaju se po roku). */
-export function getOcjena(pct) {
-  if (pct >= 90) return 5;
-  if (pct >= 75) return 4;
-  if (pct >= 60) return 3;
-  if (pct >= 50) return 2;
-  return 1;
+/** Ocjena prema donjim granicama za 2, 3, 4 i 5. */
+export function getOcjena(pct, granice = OPCE_GRANICE) {
+  return 1 + granice.filter(min => pct >= min).length;
 }
 
 export function calcXpGain(pct, total) {
   return Math.round((pct / 100) * total * 2 + (pct >= 70 ? 20 : 0));
 }
 
+const own = (map, key) => (map && typeof map === 'object' && Object.hasOwn(map, key) ? map[key] : undefined);
+
+/** Čestice zadatka: povezivanje ih ima koliko i parova, ostali zadaci jednu. */
+function scoreParts(q, answer) {
+  if (q.type === 'mat' && q.sol?.pairs?.length) {
+    return { correct: q.sol.pairs.filter(p => own(answer, p.l) === p.r).length, total: q.sol.pairs.length };
+  }
+  if (q.type === 'mc' && q.sol?.cl) return { correct: chk(q, answer) === true ? 1 : 0, total: 1 };
+  return null;
+}
+
 /**
- * U ocjenu ulaze samo zadaci s jednim odgovorom (`mc`). Povezivanje (`mat`) dobiva
- * točno ili netočno, ali ne mijenja postotak.
+ * Boduje se svaka čestica: jedan izbor ili jedan par u povezivanju. Zadatak bez
+ * ključa ne ulazi ni u bodove ni u najveći zbroj.
  *
  * @param {Array} qs zadaci s rješenjima
  * @param {object} answers qid → odgovor
- * @param {number} [year] godina ispita, za bodove
+ * @param {string} [examKey] rok, za bodove i granice ocjena
  */
-export function scoreExam(qs, answers, year) {
+export function scoreExam(qs, answers, examKey) {
   const scores = {};
+  const parts = {};
   const topicBreakdown = {};
   let cor = 0;
   let total = 0;
   for (const q of qs || []) {
-    if (q.type !== 'mc' && q.type !== 'mat') { scores[q.id] = null; continue; }
-    const ok = chk(q, answers?.[q.id]) === true;
-    scores[q.id] = ok;
-    if (q.type !== 'mc') continue;
-    total += 1;
-    if (ok) cor += 1;
-    const topic = q.topic || 'ostalo';
-    if (!topicBreakdown[topic]) topicBreakdown[topic] = { correct: 0, total: 0 };
-    topicBreakdown[topic].total += 1;
-    if (ok) topicBreakdown[topic].correct += 1;
+    const part = scoreParts(q, answers?.[q.id]);
+    scores[q.id] = part ? part.correct === part.total : null;
+    if (!part) continue;
+    if (part.total > 1) parts[q.id] = part;
+    total += part.total;
+    cor += part.correct;
+    const topic = topicBreakdown[q.topic || 'ostalo'] ??= { correct: 0, total: 0 };
+    topic.total += part.total;
+    topic.correct += part.correct;
   }
   const pct = total > 0 ? Math.round(cor / total * 100) : 0;
-  const bodovi = Math.round(cor / Math.max(total, 1) * getIspitInfo(year, total).mcBod);
-  return { scores, cor, total, pct, grade: getOcjena(pct), bodovi, xpGain: calcXpGain(pct, total), topicBreakdown };
+  const bodovi = Math.round(cor / Math.max(total, 1) * getMaxBodovi(examKey, total));
+  return {
+    scores, parts, cor, total, pct, grade: getOcjena(pct, getRok(examKey)?.granice), bodovi,
+    xpGain: calcXpGain(pct, total), topicBreakdown,
+  };
 }

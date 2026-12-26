@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/hooks/useAuth';
 import { buildUserAccess } from '@/components/discere/paywall';
 import { canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers';
 import confetti from 'canvas-confetti';
-import { EXAMS } from './hrvatskiSimulatorData';
+import { EXAMS, ESEJI, SAZECI } from './hrvatskiSimulatorData';
 import './hrvatski-simulator-scoped.css';
 import { e, hasAns, useUserData, updateStreak, playSuccessSound, renumberSessionQs, trimHistory } from './utils/helpers';
 import { sm2Update, generateStrategyTips, calcTopicMastery, getDueReviews, calcTopicWeights, selectWarmupQuestions, selectAdaptiveMix, buildTrackerUpdate } from '@/lib/learning/hrv-engine';
@@ -506,9 +506,13 @@ function App(){
       _isPopstate.current=true;
       setScreen(s);
       if(ek){setExamKey(ek);setPendingExamKey(ek);}
+      // Osvježavanje usred pisanja vraća isti esej ili sažetak; nepoznat ključ vodi na popis.
+      const esej=p.get("esej"), saz=p.get("saz");
+      if(s==="esej"){ if(Object.hasOwn(ESEJI,esej||"")) setEsejKey(esej); else setScreen("esej_list"); }
+      if(s==="sazetak"){ if(Object.hasOwn(SAZECI,saz||"")) setSazetakKey(saz); else setScreen("sazeci_list"); }
     }
     if(deadSession) window.history.replaceState({screen:"home"},"",window.location.pathname);
-    else window.history.replaceState({screen:s||"home",examKey:ek||"2024_ljeto_A"},"",window.location.href);
+    else window.history.replaceState({screen:s||"home",examKey:ek||"2024_ljeto_A",esejKey:p.get("esej"),sazetakKey:p.get("saz")},"",window.location.href);
     const onPop=ev=>{
       const st=ev.state;
       if(!st) return;
