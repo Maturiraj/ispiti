@@ -3,6 +3,8 @@ import { catalog, latestSummer, subjects } from '@/lib/exam-secrets/summer'
 import { createClient } from '@/lib/supabase/server'
 import { getDiscereSubject } from '@/lib/discere/subject-registry'
 import { redirect } from 'next/navigation'
+import { NAV_PATHS, signInPath } from '@/components/layout/navigation'
+import nav from '@/components/layout/Nav.module.css'
 import GuestExam from './GuestExam'
 import styles from './guest.module.css'
 
@@ -24,7 +26,16 @@ export default async function Page({searchParams}) {
       if (id.startsWith(active+'__')) figures[id.slice(active.length+2)] = <Figure />
     }
   }
-  return <main className={styles.page}>
+  const login = signInPath(subject ? getDiscereSubject(subject).route : '/discere/gost')
+  return <>
+    <nav className={`nav ${nav.bar}`} aria-label="Glavna navigacija">
+      <a className={nav.brand} href={NAV_PATHS.home}>
+        <img className={nav.logo} src="/brand/logo-tamna-podloga.svg" alt="maturiraj.hr" width="136" height="32" />
+      </a>
+      <a className={nav.trigger} href="/skripte">Skripte</a>
+      <a className={nav.primary} href={login}>Prijava</a>
+    </nav>
+    <main className={styles.page}>
     <a href={subject ? '/discere/gost' : '/'}>← {subject ? 'Svi predmeti' : 'Naslovnica'}</a>
     <h1>{subject ? subjects[subject] : 'Isprobaj maturu'}</h1>
     {!subject ? <>
@@ -32,13 +43,13 @@ export default async function Page({searchParams}) {
       {Object.entries(subjects).map(([id,name]) =>
         <a className={styles.row} key={id} href={'/discere/gost?predmet='+id}>{name} →</a>)}
     </> : <>
-      {active && <GuestExam key={active} subject={subject} examKey={active} figures={figures} />}
+      {active && <GuestExam key={active} subject={subject} examKey={active} figures={figures} login={login} />}
       <h2>Ostali rokovi</h2>
       <p>Uz besplatan račun dostupni su svi ispiti.</p>
       {rows.filter(row=>row.key !== active).sort((a,b)=>b.year-a.year).map(row =>
-        <a className={styles.row} key={row.key} href={'/prijava?redirect='+encodeURIComponent(getDiscereSubject(subject).route)}>
+        <a className={styles.row} key={row.key} href={login}>
           {row.year}. · {row.season} {row.level} · Prijava
         </a>)}
     </>}
-  </main>
+  </main></>
 }

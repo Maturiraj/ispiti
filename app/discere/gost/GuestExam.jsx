@@ -2,9 +2,17 @@
 
 import { useState } from 'react'
 import { AudioPlayer, ContextPanel } from '@/components/engleski-simulator/components/SimSharedUI'
+import { renderQText, renderOptText } from '@/components/simulator/mat/core/mathText'
 import styles from './guest.module.css'
 
-function Input({q, value, change}) {
+function answerText(value) {
+  if (Array.isArray(value)) return value.join(', ')
+  if (value && typeof value === 'object') return Object.entries(value)
+    .filter(([,v]) => v).map(([k,v]) => k+' → '+v).join(', ')
+  return String(value ?? '').trim()
+}
+
+function Input({q, value, change, math}) {
   if (q.type === 'mat') return q.items.map((item,i) =>
     <label key={i}>{item}
       <select value={value?.[item] ?? ''} onChange={event => change({...value,[item]:event.target.value})}>
@@ -20,13 +28,13 @@ function Input({q, value, change}) {
         checked={multi ? !!value?.includes(letter) : value === letter}
         onChange={event => change(!multi ? letter : event.target.checked ?
           [...(value || []),letter] : value.filter(v => v !== letter))} />
-      {letter}. {option}
+      {letter}. {math ? renderOptText(option) : option}
     </label>
   })
   return <textarea aria-label="Odgovor" value={value ?? ''} onChange={e=>change(e.target.value)} />
 }
 
-export default function GuestExam({subject,examKey,figures}) {
+export default function GuestExam({subject,examKey,figures,login}) {
   const [questions,setQuestions] = useState([])
   const [index,setIndex] = useState(0)
   const [answers,setAnswers] = useState({})
@@ -35,7 +43,11 @@ export default function GuestExam({subject,examKey,figures}) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const q = questions[index]
+  const math = subject === 'mat'
+  const display = text => math && text ? renderQText(text) : text
+  const empty = questions.filter(task => !answerText(answers[task.id])).length
   async function send(submit) {
+    if (submit && empty && !window.confirm('Broj neodgovorenih pitanja: '+empty+'. Želiš li svejedno predati ispit?')) return
     setBusy(true)
     setError('')
     try {
@@ -63,11 +75,12 @@ export default function GuestExam({subject,examKey,figures}) {
     {result ? <>
       <h2>{result.pct}% · Ocjena {result.grade}</h2>
       <p>Rezultat se ne sprema. Besplatan račun omogućuje praćenje napretka na sljedećim ispitima.</p>
-      <a href="/prijava?redirect=%2Fdiscere">Otvori besplatan račun →</a>
+      <a href={login}>Otvori besplatan račun →</a>
       <h3>Službeni odgovori</h3>
       {questions.map((task,i)=><p key={task.id}>
         {i+1}. {result.scores[task.id] == null ? 'Ručna provjera' : result.scores[task.id] ? 'Točno' : 'Netočno'}
-        {' · '}{result.officialAnswers[task.id]}
+        <br />Tvoj odgovor · {display(answerText(answers[task.id])) || 'Bez odgovora'}
+        {result.officialAnswers[task.id] && <><br />Službeni odgovor · {display(result.officialAnswers[task.id])}</>}
       </p>)}
     </> : !q ? <button disabled={busy} onClick={()=>send(false)}>Pokreni ispit</button> :
       <fieldset disabled={busy} key={q.id}>
@@ -77,8 +90,8 @@ export default function GuestExam({subject,examKey,figures}) {
           {q.topic?.startsWith('listening') && <AudioPlayer examKey={examKey} topic={q.topic} razina="visa" />}
         </>}
         <p>{q.ctxNaslov}</p><p>{q.ctx || q.context}</p>
-        <h3>{q.q}</h3>{figures[q.id]}
-        <Input q={q} value={answers[q.id]} change={value=>setAnswers({...answers,[q.id]:value})}/>
+        <h3>{display(q.q)}</h3>{figures[q.id]}
+        <Input math={math} q={q} value={answers[q.id]} change={value=>setAnswers({...answers,[q.id]:value})}/>
         <nav>
           <button disabled={!index} onClick={()=>setIndex(index-1)}>Natrag</button>
           {index+1 < questions.length ?
