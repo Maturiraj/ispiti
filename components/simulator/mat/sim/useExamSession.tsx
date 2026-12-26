@@ -7,7 +7,7 @@
    Sve je prepisano doslovno iz Sim-a: isti inicijalizatori, iste ovisnosti efekata
    i isti redoslijed, pa se ponasanje ne mijenja. */
 import React from 'react';
-import { DS } from '../core/state';
+import { DS, sameUser, userId } from '../core/state';
 import { chk, hasAns } from '../core/grading';
 import { fireConfetti } from '../core/ui';
 import { __markExamSubmitted } from '../core/exams';
@@ -43,6 +43,8 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   const attemptId=useRef(null);
   if(!attemptId.current) attemptId.current=resume?.attemptId||newAttemptId();
   const sending=useRef(false);
+  // Nacrt bez oznake racuna nikad se ne predaje sam; ucenik odlucuje pripada li mu.
+  const unowned=useRef(!!resume&&!resume.user);
   const retry=useRef(null);
   const answersRef=useRef(answers);
   answersRef.current=answers;
@@ -82,12 +84,13 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
   },[cur,done]);
 
   function onTimerWarn(sLeft){if(examMode||timedPractice){setTimerAlert(sLeft);setFlashRed(true);setTimeout(()=>setFlashRed(false),500);}}
-  function onTimerExpire(){if((examMode||timedPractice)&&!done)finishExam();}
+  function onTimerExpire(){if((examMode||timedPractice)&&!done)finishExam(true);}
   const timer=useTimer(timerDur||0,!!(timerDur&&!done&&!paused&&!submit),onTimerExpire,onTimerWarn);
   function saveResume(patch){
     if(done||exam.season==="session"||exam.season==="random")return;
     try{DS.set("mat_resume",JSON.stringify({key:exam.key,examMode,timedPractice,practice,
-      answers,cur,flag,conf,timerS:timerDur?timer.s:null,qTimes,attemptId:attemptId.current,ts:Date.now(),...patch}));}catch(e2){}
+      answers,cur,flag,conf,timerS:timerDur?timer.s:null,qTimes,attemptId:attemptId.current,
+      user:unowned.current?undefined:userId()||undefined,ts:Date.now(),...patch}));}catch(e2){}
   }
   useEffect(()=>{ saveResume(); },[cur,answers,flag,done]);
 
@@ -103,8 +106,10 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
     for(let i=0;i<=cur;i++){if(!hasAns(answers[QSX[i].id])){goTo(i);return;}}
   }
 
-  function finishExam(){
+  function finishExam(expired){
     if(done||sending.current) return;
+    if(expired===true&&unowned.current){ setSubmit({state:"confirm"}); return; }
+    unowned.current=false;
     const elapsed=Math.round((Date.now()-qStart.current)/1000);
     recordTime(cur);
     const qid=QSX[cur].id;
@@ -147,6 +152,10 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
     saveResume({answers:given,qTimes:times});
     setSubmit({state:"sending"});
     try{
+      if(!(await sameUser())){
+        setSubmit({state:"error",msg:"U pregledniku je sada prijavljen drugi račun. Prijavi se računom kojim je ispit započet. Odgovori su sačuvani."});
+        return;
+      }
       const server=await submitGrade("mat",{examKey:exam.key,answers:given,qTimes:times,examMode:!!examMode,
         attemptId:attemptId.current,durationSec:Math.min(86400,Object.values(times).reduce((s,t)=>s+(t||0),0))});
       // Vjezba prije prve sluzbene predaje: samo zbroj, bez povijesti i XP-a.
@@ -163,7 +172,11 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
       // Vjezba s otvorenim rjesenjima moze se ocijeniti i bez posluzitelja.
       if(!examMode&&QSX.every(q=>q.sol)) complete(scoreMatExam(QSX,given,chk),QSX,given,times,null);
       else if(wait>0&&wait<=GRADE_AUTO_RETRY_MAX_SEC) setSubmit({state:"wait",sec:wait});
-      else setSubmit({state:"error",msg:err&&err.status===422?err.message:gradeErrorMessage(err)});
+      else{
+        // 4xx osim istekle prijave i cekanja ne prolazi ni ponavljanjem, pa se smije odbaciti.
+        const final=err&&err.status>=400&&err.status<500&&err.status!==401&&err.status!==429;
+        setSubmit({state:"error",final,msg:final&&err.message||gradeErrorMessage(err)});
+      }
     }finally{ sending.current=false; }
   }
   useEffect(()=>{
@@ -174,6 +187,11 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
     },1000);
     return()=>clearTimeout(id);
   },[submit]);
+  function discardDraft(){
+    if(!window.confirm("Odbaciti spremljene odgovore? Ispit neće biti predan.")) return false;
+    try{DS.set("mat_resume","");}catch(e2){}
+    return true;
+  }
   const canReturn=!examMode||!timerDur||timer.s>0;
 
   // Provjera po zadatku: trenutna uz rjesenje, a bez njega je radi posluzitelj. Prije prve
@@ -200,6 +218,6 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
     qElapsed,timer,timerDur,AVG_Q_TIME,
     goTo,nextBlank,toggleBookmark,finishExam,
     graded,summary,checks,checkState,checkAnswer,canCheck,
-    submit,canReturn,retrySubmit:()=>retry.current?.(),cancelSubmit:()=>setSubmit(null),
+    submit,canReturn,discardDraft,retrySubmit:()=>submit?.state==="confirm"?finishExam():retry.current?.(),cancelSubmit:()=>setSubmit(null),
   };
 }

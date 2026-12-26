@@ -52,6 +52,7 @@ beforeEach(() => {
   core.__setSummary({ exams: { [KEY]: [{ id: 1 }, { id: 2 }, { id: 3 }] } })
   core.__setSubmittedExams([])
   core.__setExamLoader(fetchExam)
+  core.__setUser('ucenik-a', async () => 'ucenik-a')
 })
 afterEach(() => {
   cleanup()
@@ -163,7 +164,7 @@ describe('predaja ispita', () => {
     const exam = await core.loadExam(KEY, true, true)
     // Vrijeme je isteklo dok stranica nije bila otvorena: predaje se odmah.
     render(<core.Sim exam={exam} examMode practice={false} onExit={() => {}} onDone={() => {}} userData={{}}
-      resume={{ key: KEY, examMode: true, answers: { 1: 'A' }, cur: 7, timerS: 0, attemptId: 'pokusaj-0001' }} />)
+      resume={{ key: KEY, examMode: true, answers: { 1: 'A' }, cur: 7, timerS: 0, attemptId: 'pokusaj-0001', user: 'ucenik-a' }} />)
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ attemptId: 'pokusaj-0001', answers: { 1: 'A' } })
   })
@@ -201,6 +202,83 @@ describe('predaja ispita', () => {
     expect(container.textContent).toContain('Ispit je već službeno predan')
     expect(container.textContent).not.toMatch(/\+\d+ XP/)
     expect(fetch.mock.calls.some(([url]) => String(url).includes('percentile'))).toBe(false)
+  })
+})
+
+describe('nacrt pripada računu', () => {
+  const draft = (extra) => ({ key: KEY, examMode: true, answers: { 1: 'A' }, cur: 0, timerS: 0, attemptId: 'pokusaj-0001', ts: Date.now(), ...extra })
+  async function resumeWith(extra) {
+    const exam = await core.loadExam(KEY, true, true)
+    const onExit = vi.fn()
+    render(<core.Sim exam={exam} examMode practice={false} onExit={onExit} onDone={() => {}} userData={{}} resume={draft(extra)} />)
+    return onExit
+  }
+
+  it('novi nacrt nosi oznaku računa', async () => {
+    const { container } = await openExam()
+    fireEvent.click(container.querySelectorAll('.opt')[0])
+    expect(resume()).toMatchObject({ user: 'ucenik-a', answers: { 1: 'A' } })
+  })
+
+  it.each([['drugog računa', 'ucenik-b', false], ['istog računa', 'ucenik-a', true], ['bez oznake', undefined, true]])(
+    'nacrt %s na početnoj', (_, user, offered) => {
+      localStorage.setItem('mat_razina', 'B')
+      localStorage.setItem('mat_resume', JSON.stringify(draft({ user })))
+      render(<core.App />)
+      expect(screen.queryAllByText('Nastavi ispit')).toHaveLength(offered ? 1 : 0)
+    })
+
+  it('nepoznat račun ne preuzima označen nacrt', () => {
+    core.__setUser(null)
+    localStorage.setItem('mat_razina', 'B')
+    localStorage.setItem('mat_resume', JSON.stringify(draft({ user: 'ucenik-a' })))
+    render(<core.App />)
+    expect(screen.queryByText('Nastavi ispit')).toBeNull()
+  })
+
+  it('istekli nacrt bez oznake čeka odluku učenika i ne dobiva oznaku', async () => {
+    plan(false)
+    grades = [reply(GRADE)]
+    await resumeWith({})
+    await screen.findByText('Predati spremljene odgovore?')
+    expect(posts).toHaveLength(0)
+    expect(resume().user).toBeUndefined()
+    fireEvent.click(screen.getByText('Predaj ispit'))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0].answers).toEqual({ 1: 'A' })
+  })
+
+  it('istekli nacrt bez oznake može se odbaciti', async () => {
+    vi.stubGlobal('confirm', () => true)
+    const onExit = await resumeWith({})
+    fireEvent.click(await screen.findByText('Odbaci odgovore'))
+    expect(resume()).toBeNull()
+    expect(onExit).toHaveBeenCalled()
+    expect(posts).toHaveLength(0)
+  })
+
+  it('ne šalje predaju kad je u međuvremenu prijavljen drugi račun', async () => {
+    core.__setUser('ucenik-a', async () => 'ucenik-b')
+    await resumeWith({ user: 'ucenik-a' })
+    await screen.findByText(/prijavljen drugi račun/)
+    expect(posts).toHaveLength(0)
+    expect(resume()).toMatchObject({ user: 'ucenik-a', answers: { 1: 'A' } })
+  })
+})
+
+describe('trajno odbijena predaja', () => {
+  it.each([[400, true], [404, true], [401, false], [500, false]])('status %i: odbacivanje ponuđeno %s', async (status, offered) => {
+    vi.stubGlobal('confirm', () => true)
+    grades = [reply({ error: 'Neispravni odgovori.' }, status)]
+    const { container } = await openExam()
+    answerAndSubmit(container)
+    await screen.findByText('Ispit još nije predan')
+    const button = screen.queryByText('Odbaci odgovore')
+    expect(!!button).toBe(offered)
+    if (offered) {
+      fireEvent.click(button)
+      expect(resume()).toBeNull()
+    } else expect(resume()).toMatchObject({ answers: { 1: 'A', 2: 'A' } })
   })
 })
 

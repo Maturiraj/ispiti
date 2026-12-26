@@ -24,6 +24,22 @@ export function isFreeExam(){ return FREE_EXAM; }
 export function planCta(){ return "🔒 Otključaj uz "+PLAN_NAME+(PLAN_PRICE?" — "+PLAN_PRICE:""); }
 // Vjezbanje i razrada rezultata su Standard, ne Pro — zato zaseban CTA.
 export function standardCta(){ return "🔒 Otključaj uz "+STD_PLAN_NAME+(STD_PLAN_PRICE?" — "+STD_PLAN_PRICE:""); }
+// Nacrt ispita pripada racunu koji ga je zapoceo: na dijeljenom racunalu odgovori jednog
+// ucenika ne smiju postati sluzbeni rezultat drugoga.
+let USER_ID=null, readUserId=null;
+export function __setUser(id,readCurrent){ USER_ID=id||null; readUserId=readCurrent||null; }
+export function userId(){ return USER_ID; }
+// Je li jos prijavljen isti racun (druga kartica je mogla promijeniti prijavu).
+// Bez prijave odgovara posluzitelj (401), pa se ovdje trazi samo razlicit racun.
+export async function sameUser(){
+  if(!USER_ID||!readUserId) return true;
+  const now=await readUserId();
+  return !now||now===USER_ID;
+}
+// Spremljeni nacrt, ili null kad pripada drugom racunu.
+export function readDraft(raw){
+  try{ const r=JSON.parse(raw||"null"); return r&&r.key&&(!r.user||r.user===USER_ID)?r:null; }catch(e){ return null; }
+}
 export const AWAITING_NOTE="Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita.";
 export const MAT_RESULTS_UPGRADE_URL="/pro?from=mat-results&plan=standard";
 // Poruka parentu da korisnik želi nadogradnju; from/plan odreduju povratnu rutu i

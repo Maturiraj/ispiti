@@ -43,16 +43,19 @@ export function PauseOverlay({timerDur,onResume}){
 }
 
 // Predaja sluzbenog ispita: slanje, cekanje razmaka i neuspjeh uz sacuvane odgovore.
-export function SubmitOverlay({submit,canReturn,onRetry,onReturn,onExit}){
+export function SubmitOverlay({submit,canReturn,onRetry,onReturn,onExit,onDiscard}){
   const failed=submit.state==="error";
+  // Isteklo vrijeme na nacrtu bez oznake racuna: predaje se samo ako to ucenik zeli.
+  const confirm=submit.state==="confirm";
   return e("div",{className:"pause-overlay"},
       e("div",{className:"pause-card",role:failed?"alert":"status"},
-        e("div",{style:{fontFamily:"var(--fh)",fontSize:22,marginBottom:8}},failed?"Ispit još nije predan":"Predajem ispit…"),
-        e("div",{style:{fontSize:13,color:"var(--muted)",lineHeight:1.6,marginBottom:failed?18:0}},
-          failed?submit.msg:submit.state==="wait"?"Predaja se automatski ponavlja za "+submit.sec+" s. Odgovori su sačuvani.":"Odgovori su sačuvani. Ne zatvaraj stranicu."),
-        failed&&e("div",{style:{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}},
-          e("button",{className:"btn btn-blue",onClick:onRetry},"↻ Pokušaj ponovno"),
+        e("div",{style:{fontFamily:"var(--fh)",fontSize:22,marginBottom:8}},failed?"Ispit još nije predan":confirm?"Predati spremljene odgovore?":"Predajem ispit…"),
+        e("div",{style:{fontSize:13,color:"var(--muted)",lineHeight:1.6,marginBottom:failed||confirm?18:0}},
+          failed?submit.msg:confirm?"Vrijeme ispita je isteklo. Predaj ih samo ako su odgovori tvoji. Prva predaja je službeni rezultat.":submit.state==="wait"?"Predaja se automatski ponavlja za "+submit.sec+" s. Odgovori su sačuvani.":"Odgovori su sačuvani. Ne zatvaraj stranicu."),
+        (failed||confirm)&&e("div",{style:{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}},
+          e("button",{className:"btn btn-blue",onClick:onRetry},confirm?"Predaj ispit":"↻ Pokušaj ponovno"),
           canReturn&&e("button",{className:"btn btn-g",onClick:onReturn},"Natrag na zadatke"),
+          (confirm||submit.final)&&e("button",{className:"btn btn-g",onClick:onDiscard},"Odbaci odgovore"),
           e("button",{className:"btn btn-g",onClick:onExit},"Izađi"))));
 }
 

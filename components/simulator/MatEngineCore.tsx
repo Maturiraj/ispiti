@@ -6,7 +6,7 @@
    Ovdje je ostao samo javni API (Sim, ErrorBoundary, App, __set..., load..., examQCount,
    isExamLocked) da MatEngine.tsx, MatFullSimulator.jsx i build-engine.mjs ne trebaju promjenu. */
 import { __MAT } from './mat/core/state';
-export { __setSubject } from './mat/core/state';
+export { __setSubject, __setUser } from './mat/core/state';
 export { __onExamsChanged, __setExamLoader, __setExamCatalog, __addExams, isExamLoaded, isExamLocked, allExamsLoaded, examQCount, loadExam, loadExams, loadAllExams, __setExams,
   isExamOnlyLoaded, examOnlyQs, examOnlyExam, __setSubmittedExams, isPracticeOpen, practiceExam, __setSummary, getSummary, hasSummary, summaryQuestions } from './mat/core/exams';
 export { Sim } from './mat/sim/sim';

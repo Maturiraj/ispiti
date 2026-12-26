@@ -35,7 +35,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     timerAlert,setTimerAlert,flashRed,errorTags,setErrorTags,
     qElapsed,timer,timerDur,AVG_Q_TIME,
     goTo,nextBlank,toggleBookmark,finishExam,
-    graded,summary,checks,checkState,checkAnswer,canCheck,submit,canReturn,retrySubmit,cancelSubmit,
+    graded,summary,checks,checkState,checkAnswer,canCheck,submit,canReturn,retrySubmit,cancelSubmit,discardDraft,
   }=useExamSession({exam,QSX:exam.qs,practice,examMode,timedPractice,resume,onDone});
   // Zadaci s ishodom s posluzitelja: cijela predaja, ili u vjezbi pojedina provjera
   // dok je odgovor isti kao kad je provjeren.
@@ -142,7 +142,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     scrolled&&!done&&e(StickyMini,{cur,QSX,timerDur,timer,timerCls}),
     saved&&!done&&e("div",{className:"save-pulse"},"\u2713 spremljeno"),
     example&&e(ExampleModal,{example,onClose:()=>setExample(null)}),
-    submit&&e(SubmitOverlay,{submit,canReturn,onRetry:retrySubmit,onReturn:cancelSubmit,onExit}),
+    submit&&e(SubmitOverlay,{submit,canReturn,onRetry:retrySubmit,onReturn:cancelSubmit,onExit,onDiscard:()=>{if(discardDraft())onExit();}}),
     paused&&e(PauseOverlay,{timerDur,onResume:()=>setPaused(false)}),
     zoomFig&&e(FigZoom,{fig:zoomFig,onClose:()=>setZoomFig(null)}),
     showReview&&e(ReviewSheet,{QSX,answers,flag,rev,goTo,finishExam,onClose:()=>setShowReview(false)}),

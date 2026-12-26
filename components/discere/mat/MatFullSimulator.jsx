@@ -29,16 +29,20 @@ import { TOPIC_LABELS } from '@/components/simulator/mat/core/state';
 
 // Ispiti koje je ovaj korisnik službeno predao: samo iz njih se slažu vježbe s rješenjima.
 // null = popis nije dostupan, pa o svakom ispitu odlučuje poslužitelj pri dohvatu.
-async function submittedExams() {
+async function submittedExams(userId) {
+  if (!userId) return null;
   try {
     const db = createClient();
-    const { data: { user } } = await db.auth.getUser();
-    if (!user) return null;
     // Roditelj smije čitati i zapise djeteta, pa se vlasnik navodi izričito.
     const { data, error } = await db.from('sim_progress').select('exam_key')
-      .eq('user_id', user.id).eq('subject', 'mat').eq('source', 'ispit').eq('exam_mode', true).eq('verified', true);
+      .eq('user_id', userId).eq('subject', 'mat').eq('source', 'ispit').eq('exam_mode', true).eq('verified', true);
     return error || !Array.isArray(data) ? null : data.map((row) => row.exam_key);
   } catch { return null; }
+}
+
+// Prijavljeni račun po lokalnoj sesiji, koja je zajednička svim karticama.
+async function currentUserId() {
+  try { return (await createClient().auth.getSession()).data.session?.user?.id ?? null; } catch { return null; }
 }
 
 const REAL_EXAM = /^\d{4}_[a-zšđčćž]+_[AB]$/; // skip virtual/practice sessions for sim_progress
@@ -130,8 +134,11 @@ export default function MatFullSimulator({ tier = 'free' }) {
 
         // saved cross-device state (Supabase) → hydrate engine before App mounts
         // besplatan plan rješenja u vježbi ne dobiva, pa popis predanih ispita ne treba
+        const account = await currentUserId();
+        if (cancelled) return;
+        core.__setUser(account, currentUserId);
         const [saved, submitted] = await Promise.all([
-          loadSimState('mat'), isPaidTier(tier) ? submittedExams() : [],
+          loadSimState('mat'), isPaidTier(tier) ? submittedExams(account) : [],
         ]);
         if (cancelled) return;
 

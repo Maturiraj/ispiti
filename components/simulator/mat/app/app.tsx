@@ -4,7 +4,7 @@
    Korijenska komponenta enginea: navigacija medu ekranima, teme i postavke,
    ucitavanje ispita i upis rezultata u korisnicki napredak. */
 import React from 'react';
-import { DS, IS_PAID, SUBJECT, TOPIC_LABELS, askUpgrade, standardCta } from '../core/state';
+import { DS, readDraft, IS_PAID, SUBJECT, TOPIC_LABELS, askUpgrade, standardCta } from '../core/state';
 import { EXAMS, __onExamsChanged, hasPracticeExams, isExamLocked, practiceExam, isExamOnlyLoaded, examOnlyExam, allExamsLoaded, loadExam, loadExams, loadAllExams } from '../core/exams';
 import { getLevel, LEVEL_NAMES, fireConfetti } from '../core/ui';
 import { chk } from '../core/grading';
@@ -124,8 +124,8 @@ function App(){
   const[badgeToast,setBadgeToast]=useState(null);
   function goPatchResult(patch){updateUserData(p=>{const h=[...(p.history||[])];if(!h.length)return p;h[h.length-1]={...h[h.length-1],...patch};return{...p,history:h};});}
   const pendingResumeRef=React.useRef(null);
-  const resumeInfo=(()=>{try{const r=JSON.parse(DS.get("mat_resume")||"null");
-    return r&&r.key&&EXAMS[r.key]&&Object.keys(r.answers||{}).length>0&&(Date.now()-(r.ts||0)<48*3600*1000)?r:null;}catch(e){return null;}})();
+  const resumeInfo=(()=>{try{const r=readDraft(DS.get("mat_resume"));
+    return r&&EXAMS[r.key]&&Object.keys(r.answers||{}).length>0&&(Date.now()-(r.ts||0)<48*3600*1000)?r:null;}catch(e){return null;}})();
   function goResume(){if(!resumeInfo)return;withExam(resumeInfo.key,()=>{pendingResumeRef.current=resumeInfo;setExamKey(resumeInfo.key);
     setScreen(resumeInfo.examMode?"exammode":resumeInfo.timedPractice?"practice_timed":resumeInfo.practice?"practice":"exammode");window.scrollTo(0,0);},!resumeInfo.practice&&!resumeInfo.timedPractice);}
   function discardResume(){try{DS.set("mat_resume","");}catch(e){}pendingResumeRef.current=null;_bumpResume(x=>x+1);}

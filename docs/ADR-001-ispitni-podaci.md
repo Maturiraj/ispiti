@@ -334,6 +334,9 @@ statički uvozi samo `index.json` (katalog) i `summary.json` (oznaka, tema, tip,
 - **Pohrana u engineu.** Ispitni način drži pitanja u zasebnom spremištu. `EXAMS[key].qs` puni se tek
   kad ruta pošalje sva rješenja (`keys: "full"`), pa vježbe iz više ispita vide samo predane ispite.
 - **Predaja.** `attemptId` i odgovori ostaju u `mat_resume` dok ne stigne rezultat.
+- **Nacrt pripada računu.** `mat_resume` nosi oznaku korisnika. Nacrt drugog računa se ne nudi, a
+  nacrt bez oznake nikad se ne predaje sam: nakon isteka vremena učenik bira predaju ili odbacivanje.
+  Trajno odbijena predaja (4xx osim 401 i 429) može se odbaciti.
 
 Testovi: `__tests__/mat-simulator/exam-payload.test.js` (svih 70 ispita) i `official-flow.test.jsx`.
 
