@@ -89,7 +89,7 @@ export default function GuestExam({subject,examKey,figures,login}) {
           <ContextPanel examKey={examKey} qid={q.id} examContext={context} />
           {q.topic?.startsWith('listening') && <AudioPlayer examKey={examKey} topic={q.topic} razina="visa" />}
         </>}
-        <p>{q.ctxNaslov}</p><p>{q.ctx || q.context}</p>
+        <div>{display(q.ctxNaslov)}</div><div>{display(q.ctx || q.context)}</div>
         <h3>{display(q.q)}</h3>{figures[q.id]}
         <Input math={math} q={q} value={answers[q.id]} change={value=>setAnswers({...answers,[q.id]:value})}/>
         <nav>
