@@ -31,7 +31,7 @@ export function __setExamCatalog(list){
     if(!m || !m.key) return;
     next[m.key] = { key:m.key, year:m.year, season:m.season, razina:m.razina, label:m.label,
       duration:(m.durationSec||m.duration), questionCount:(m.questionCount||0),
-      locked:!!m.locked, qs:[], _loaded:false };
+      officialKey:m.officialKey!==false, locked:!!m.locked, qs:[], _loaded:false };
   });
   EXAMS = next;
   // Novi katalog = nova tier-odluka; stari side-store zakljucanih ispita vise ne vrijedi.
