@@ -29,14 +29,11 @@ import { TOPIC_LABELS } from '@/components/simulator/mat/core/state';
 
 // Ispiti koje je ovaj korisnik službeno predao: samo iz njih se slažu vježbe s rješenjima.
 // null = popis nije dostupan, pa o svakom ispitu odlučuje poslužitelj pri dohvatu.
-async function submittedExams(userId) {
-  if (!userId) return null;
+async function submittedExams() {
   try {
-    const db = createClient();
-    // Roditelj smije čitati i zapise djeteta, pa se vlasnik navodi izričito.
-    const { data, error } = await db.from('sim_progress').select('exam_key')
-      .eq('user_id', userId).eq('subject', 'mat').eq('source', 'ispit').eq('exam_mode', true).eq('verified', true);
-    return error || !Array.isArray(data) ? null : data.map((row) => row.exam_key);
+    const res = await fetch('/api/sim/mat/submitted', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const body = res.ok ? await res.json() : null;
+    return Array.isArray(body?.keys) ? body.keys : null;
   } catch { return null; }
 }
 
@@ -138,7 +135,7 @@ export default function MatFullSimulator({ tier = 'free' }) {
         if (cancelled) return;
         core.__setUser(account, currentUserId);
         const [saved, submitted] = await Promise.all([
-          loadSimState('mat'), isPaidTier(tier) ? submittedExams(account) : [],
+          loadSimState('mat'), isPaidTier(tier) ? submittedExams() : [],
         ]);
         if (cancelled) return;
 

@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest'
 import { examLoaders } from '@/content/simulator/mat/exam-loaders'
 import summary from '@/content/simulator/mat/summary.json'
 import { stripQuestions } from '@/lib/exam-secrets'
-import { matAdapter, SOLUTION_FIGURES, UNRENDERABLE_FIGURES } from '@/lib/exam-secrets/subjects/mat'
+import { matAdapter } from '@/lib/exam-secrets/subjects/mat'
+import {
+  MISMATCHED_FIGURES, NEUTRAL_FIGURES, SOLUTION_FIGURES, UNRENDERABLE_FIGURES,
+} from '@/lib/exam-secrets/subjects/mat-figures'
 import { isAnswerCorrect } from '@/lib/mat-grading'
 
 /**
@@ -78,9 +81,14 @@ describe('matematika — javni payload i tajni dio', () => {
       const name = `${key}__${id.replace(/,/g, '.')}`
       const figure = original.qImages[name]
       const drawn = q.img && figure && !UNRENDERABLE_FIGURES.has(name) ? renderToStaticMarkup(figure()) : undefined
-      const moved = SOLUTION_FIGURES.has(name)
-      expect(publicQs[i].figure, id).toBe(moved ? undefined : drawn)
+      const hidden = SOLUTION_FIGURES.has(name) || MISMATCHED_FIGURES.has(name)
+      const neutral = Object.hasOwn(NEUTRAL_FIGURES, name)
+      const moved = SOLUTION_FIGURES.has(name) || neutral
+      if (neutral) expect([undefined, drawn], id).not.toContain(publicQs[i].figure)
+      else expect(publicQs[i].figure, id).toBe(hidden ? undefined : drawn)
       expect(svg, id).toBe(svgFn ? renderToStaticMarkup(createElement(svgFn)) : moved ? drawn : undefined)
+      // Kad slike nema, učenik to vidi; ne vidi samo ono što pripada rješenju.
+      expect(!!publicQs[i].figureMissing, id).toBe(!!q.img && !publicQs[i].figure && !SOLUTION_FIGURES.has(name))
       // Zadatak "nacrtaj graf" ne smije kao vlastitu sliku dobiti sliku rješenja.
       if (q.type === 'proof' && drawn) expect(publicQs[i].figure, id).not.toBe(svg)
       for (const field of ['sol', 'steps', 'why', 'exp', 'warn', 'graphRef', 'ex', 'intermediates']) {

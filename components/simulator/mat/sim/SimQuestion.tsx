@@ -213,7 +213,8 @@ export function QuestionPanel({
 
           // SVG slika (ako postoji za ovo pitanje)
           // Pokušaj s exam-specifičnim ključem, pa s globalnim
-          mcStem&&e("div",{className:"fig-zoomable",style:{
+          q.figureMissing&&mcStem&&e("div",{style:{margin:"0 0 16px"}},mcStem),
+          !q.figureMissing&&mcStem&&e("div",{className:"fig-zoomable",style:{
               margin:"0 0 16px",padding:"14px",
               background:"var(--s2)",border:"1px solid var(--bdr)",
               borderRadius:"var(--r)",display:"inline-block",maxWidth:"100%"

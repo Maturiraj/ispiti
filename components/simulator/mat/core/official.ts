@@ -7,7 +7,7 @@ import { isAbortError, timeoutSignal } from '@/lib/engleski-simulator/fetchTimeo
 import { GradeError, newAttemptId, submitGrade } from '@/lib/discere/grade-client';
 import { getSummary } from './exams';
 import { __imgKey } from './runtime';
-import { StaticFigure } from '../viz/static-figure';
+import { MissingFigure, StaticFigure } from '../viz/static-figure';
 
 const FETCH_TIMEOUT_MS = 20000;
 
@@ -47,9 +47,14 @@ export async function fetchExam(key, mode) {
   const qs = (body.qs || []).map(({ figure: svg, ...source }) => {
     const q = withSolutionFigure({ ...source, id: ids.get(source.id) ?? source.id });
     if (svg) qImages[__imgKey(key, q)] = figure(svg);
+    else if (q.figureMissing) {
+      q.img = true;
+      qImages[__imgKey(key, q)] = () => React.createElement(MissingFigure);
+    }
     return q;
   });
-  return { qs, qImages, keys: body.keys, awaitingSubmission: !!body.awaitingSubmission };
+  return { qs, qImages, keys: body.keys, awaitingSubmission: !!body.awaitingSubmission,
+    preview: mode === 'practice' && qs.length < rows.length };
 }
 
 /** Provjeri jedan zadatak u vježbi. Vraća samo točno ili netočno. */

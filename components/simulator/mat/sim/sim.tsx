@@ -149,7 +149,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     showNav&&e(SimNavSheet,{QSX,sections,cur,answers,flag,rev,done,examMode,hideSolved,setHideSolved,navTopicFilter,setNavTopicFilter,goTo,onClose:()=>setShowNav(false)}),
     showKbd&&e(KbdHelp,{onClose:()=>setShowKbd(false)}),
     // FORMULA MODAL
-    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspaceRef.current,figure:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
+    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspaceRef.current,figure:_cq&&_cq.figureMissing?null:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
     showFormulas&&e(FormulaModal,{onClose:()=>setShowFormulas(false),razina:exam&&exam.razina}),
 
     // NAV

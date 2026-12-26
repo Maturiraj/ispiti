@@ -95,7 +95,7 @@ export function loadExam(key, quiet, forExamMode){
     // Prazan rezultat je greska, a ne "ucitan prazan ispit" — inace UI tiho udje u sesiju s 0 pitanja.
     if(!qs.length) throw new Error("Ispit "+key+" je stigao bez pitanja.");
     // `keys` salje samo posluzitelj; po njemu se zna da ispit i ocjenjuje posluzitelj.
-    const loaded = Object.assign({}, EXAMS[key], { qs:qs, _loaded:true, _server:!!m.keys, _awaiting:!!m.awaitingSubmission });
+    const loaded = Object.assign({}, EXAMS[key], { qs:qs, _loaded:true, _server:!!m.keys, _awaiting:!!m.awaitingSubmission, _preview:!!m.preview });
     if(examOnly) __EXAM_ONLY[key] = { qs:qs, exam:loaded };
     else if(m.keys && m.keys!=="full") __PRACTICE[key] = loaded;
     else EXAMS[key] = loaded;

@@ -138,7 +138,7 @@ export function useExamSession({exam,QSX,practice,examMode,timedPractice,resume,
         answers:given,qTimes:times,
         examMode:!!examMode,
         topic_breakdown:result.topicBreakdown,
-        errorTags,qs,
+        errorTags,qs,preview:!!exam._preview,
         ...(exam._server&&{xpGain:result.xpGain,repeated:!!(server&&server.repeated),
           serverSaved:!!server&&server.serverSaved!==false,attemptId:attemptId.current})
       }),50);

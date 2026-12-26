@@ -326,7 +326,8 @@ function App(){
 
   function onExamDone(result){
     // Ponovljena predaja sluzbenog ispita je vjezba: bez XP-a i bez povijesti.
-    if(result.repeated) return;
+    // Ni besplatna vjezba prvih zadataka nije rjesen ispit.
+    if(result.repeated||result.preview) return;
     const xpGain=Number.isFinite(result.xpGain)?result.xpGain:calcXpGain(result.pct,result.total);
     if(result.pct>=70)window._playSound?.("done");
     // Pokreni XP floater (čita trenutni userData.xp direktno)

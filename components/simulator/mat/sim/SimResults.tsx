@@ -45,7 +45,7 @@ export function ResultsView({exam,QSX,graded,examMode,answers,flag,conf,qTimes,e
   const[aiResState,setAiResState]=useState("idle");
   React.useEffect(()=>{
     // Ponovljena predaja nema vlastiti zapis u povijesti, pa ga procjena ne smije mijenjati.
-    if(!done||graded?.repeated||typeof onPatchResult!=="function")return;
+    if(!done||graded?.repeated||exam._preview||typeof onPatchResult!=="function")return;
     const aQ=QSX.filter(q=>q.type!=="proof"&&q.type!=="sa");
     const sQ=QSX.filter(q=>q.type==="proof"||q.type==="sa");
     const gQ=sQ.filter(q=>selfGrade[q.id]!==undefined);
@@ -143,7 +143,7 @@ export function ResultsView({exam,QSX,graded,examMode,answers,flag,conf,qTimes,e
         percentile!==null&&e("div",{style:{fontSize:12.5,color:"rgba(255,255,255,.85)",marginTop:4}},"Bolji/a od "+percentile+" % maturanata koji su rješavali ovaj ispit"),
         graded?.repeated&&e("div",{role:"status",style:{fontSize:12.5,color:"#ffd56b",margin:"8px auto 0",maxWidth:340,lineHeight:1.5}},"Vježba. Ispit je već službeno predan, pa prvi rezultat i percentil ostaju isti, bez dodatnog XP-a."),
         e("div",{style:{display:"inline-flex",gap:8,marginTop:10}},
-          !graded?.repeated&&e("span",{style:{fontSize:12,fontWeight:800,padding:"4px 12px",borderRadius:99,
+          !graded?.repeated&&!exam._preview&&e("span",{style:{fontSize:12,fontWeight:800,padding:"4px 12px",borderRadius:99,
             background:"rgba(233,180,70,.18)",border:"1px solid rgba(233,180,70,.4)",color:"#ffd56b"}},
             "+"+(graded?graded.xpGain:calcXpGain(pct,autoQ.length))+" XP"),
           (userData?.streak||0)>0&&e("span",{style:{fontSize:12,fontWeight:800,padding:"4px 12px",borderRadius:99,
