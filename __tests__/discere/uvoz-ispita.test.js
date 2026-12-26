@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { validateExam } from '../../lib/discere/exam-schema.js'
 import { joinCalculation, matchesResult } from '../../lib/discere/calculation-answer.js'
 import { scoreQuestion } from '../../lib/discere/scoring.js'
+import { izBaze } from '../../scripts/qa/zapis-baze.mjs'
 import { sastaviIspit, uvezi, UvozError } from '../../scripts/qa/uvezi-ispit.mjs'
 
 // Izmišljen ispit: pokriva sve vrste zadataka i ne sadrži nijedan službeni zadatak.
@@ -85,7 +86,7 @@ describe('uvoz ispita iz ispitne baze', () => {
     ['odluku o spornom ključu', (_, daj) => { daj('6').sporno = 'dva odgovora' }, /6: sporan zadatak/],
     ['sliku', (_, daj) => { daj('7').prilozi[0].datoteka = 'p/nema.png' }, /7: prilog p\/nema\.png ne postoji/],
     ['ispravan otisak slike', (_, daj) => { daj('7').prilozi[0].sha256 = 'z' }, /7: sha256/],
-    ['opis slike', (_, daj) => { delete daj('7').prilozi[0].alt }, /7\.assets\[0\]\.alt/],
+    ['opis slike', (_, daj) => { delete daj('7').prilozi[0].alt }, /7: slika nema opis/],
     ['ispravnu formulu', (_, daj) => { daj('1').ponudeno[0].tekst = '$\\frac{1}$' }, /1: options\.0\.text/],
     ['poznato polje', (_, daj) => { daj('1').rjesenje = 'B' }, /1: nepoznato polje rjesenje/],
     ['trajanje dijelova', z => { z[0].dijelovi[0].minuta = 30 }, /trajanje dijelova/],
@@ -128,6 +129,43 @@ describe('uvoz ispita iz ispitne baze', () => {
       const mete = { javno: path.join(mapa, 'javno'), tajno: path.join(mapa, 'tajno') }
       expect(uvezi(mapa, mete)[0].greske.join()).toContain('nije ispitna-baza')
       expect(existsSync(mete.tajno)).toBe(false)
+    })
+  })
+
+  describe('zapis ispitne baze', () => {
+    const cestica = (broj, vrsta, polja) => ({
+      id: `2099-IA-${broj}`, ispit: '2099-IA', broj, vrsta, pitanje: `Izmišljeno ${broj}?`, bodovi: 1, stanje: 'potvrđeno', tema: 'Uzorak',
+      izvor: { stranica: 3, kljuc_stranica: 1, url: 'https://primjer.hr', datoteka: 'k.pdf', knjizica_sha: 'x', kljuc_sha: 'y', paket: 'p' }, ...polja,
+    })
+    const baza = () => [
+      { id: '2099-IA', vrsta: 'ispit', predmet: 'NJEM', trajanje_min: 30, bodova: 5, oznake: ['1', '2.1', '2.2', '3', '4', '5'] },
+      { id: '2099-IA-T1', vrsta: 'polazni tekst', tekst: 'Izmišljen tekst.' },
+      cestica('1', 'Izbor', { ponudeno: { A: 'a', B: 'b' }, odgovor: 'B', polazni_tekst: '2099-IA-T1' }),
+      cestica('2.1', 'Povezivanje', { stavka: 'prvo', ponudeno: { A: 'x', B: 'y' }, odgovor: 'B', polazni_tekst: '2099-IA-T1' }),
+      cestica('2.2', 'Povezivanje', { stavka: 'drugo', ponudeno: { A: 'x', B: 'y' }, odgovor: 'A', polazni_tekst: '2099-IA-T1' }),
+      cestica('3', 'Kratki odgovor', { odgovor: ['kiša', 'oborine'] }),
+      cestica('4', 'Dopunjavanje', { ponudeno: { A: 'a', B: 'b' }, odgovor: 'A' }),
+      { ...cestica('5', 'Izuzeto', {}), bodovi: 0 },
+    ]
+
+    it('spaja stavke povezivanja i polazni tekst u zadatke kostura', () => {
+      const { subject, key, javni, tajni } = sastaviIspit(izBaze(baza(), { predmet: 'NJEM' }), citaj)
+      expect([subject, key]).toEqual(['nje', '2099_ljeto_A'])
+      expect(javni.qs.map(question => [question.id, question.type])).toEqual([['T1', 'passage_group'], ['3', 'short'], ['4', 'mc']])
+      expect(javni.qs[0]).toMatchObject({ stimulus: { text: 'Izmišljen tekst.' }, children: [{ id: '1' }, { id: '2', type: 'matching', points: 2 }] })
+      expect(tajni[2].answer.pairs).toEqual({ 2.1: 'B', 2.2: 'A' })
+    })
+
+    it.each([
+      ['izgubljenu stavku povezivanja', z => z.splice(4, 1), /2\.2: zadatak iz knjižice nije u zapisu/],
+      ['stavku bez odgovora', z => { z[4].odgovor = '' }, /2: nedostaje odgovor za stavku 2\.2/],
+      ['nepotvrđenu stavku', z => { z[4].stanje = 'prijedlog' }, /2: stanje je „prijedlog”/],
+      ['zaglavlje', z => z.shift(), /ispit: nedostaje popis oznaka/],
+      ['dvostruku oznaku', z => { z[2].odgovor = 'A|B' }, /1: sporan zadatak/],
+    ])('prijavljuje %s', (_naziv, promijeni, poruka) => {
+      const zapisi = baza()
+      promijeni(zapisi)
+      expect(() => sastaviIspit(izBaze(zapisi, { predmet: 'NJEM' }), citaj)).toThrow(poruka)
     })
   })
 

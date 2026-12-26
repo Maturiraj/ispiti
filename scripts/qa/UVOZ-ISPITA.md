@@ -59,6 +59,16 @@ Formula i indeks pišu se u LaTeX-u između znakova `$`, a znak dolara kao `\$`.
 formulu. Podebljano je `**tekst**`. Podržane su naredbe iz `lib/discere/rich-text.js`. Opis slike mora
 biti dovoljan za rješavanje, ali ne smije otkriti odgovor.
 
+## Zapis ispitne baze
+
+Datoteke iz `ispitna-baza` s jednim retkom po čestici prepoznaju se same, a pretvara ih
+`zapis-baze.mjs`. Stavke 43.1, 43.2… postaju jedno povezivanje, a susjedni zadaci s istim polaznim
+tekstom skupina. Pretvarač ništa ne dopunjuje. Pregled praznina za cijeli predmet:
+
+```bash
+node scripts/qa/uvezi-ispit.mjs ../ispitna-baza/HRV --provjeri --sazetak
+```
+
 ## Provjera u pregledniku
 
 `scripts/qa/uvoz-visual.mjs` riješi cijeli ispit na 390 i 1280 px. Provjerava da rješenje ne stigne

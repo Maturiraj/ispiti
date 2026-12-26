@@ -17,14 +17,18 @@ import { fileURLToPath } from 'node:url'
 import { validateExam } from '../../lib/discere/exam-schema.js'
 import { richTextErrors } from '../../lib/discere/rich-text.js'
 import { buildPublicExam, buildSecrets, serializeArtifact } from '../gen-discere-exams.mjs'
+import { izBaze, jeZapisBaze } from './zapis-baze.mjs'
 import { countSecretKeys } from '../security/exam-secret-scan.mjs'
 
 /** Oznake iz repozitorija podaci → id predmeta u lib/discere/subject-registry.js. */
 export const PREDMETI = Object.freeze({
   BIO: 'bio', KEM: 'kem', FIZ: 'fiz', INF: 'inf', POV: 'pov', GEO: 'geo', PSI: 'psi', PIG: 'pig', FIL: 'fil',
   LOG: 'log', LIU: 'lik', GLU: 'gla', ETI: 'eti', VJE: 'vje', GRK: 'grk',
+  HRV: 'hrv', MAT: 'mat', ENG: 'eng', SOC: 'soc',
   LAT: 'lat', NJEM: 'nje', FRA: 'fra', TAL: 'tal', SPA: 'spn',
 })
+/** Ovi predmeti imaju vlastite simulatore: zapis se može provjeriti, ali se ne uvozi. */
+const VLASTITI_SIMULATOR = new Set(['hrv', 'mat', 'eng', 'soc'])
 const ROKOVI = { I: ['ljeto', '1. rok'], II: ['jesen', '2. rok'], zimski: ['zima', 'zimski rok'] }
 const VRSTE = {
   izbor: 'mc', visestruki_izbor: 'multi', povezivanje: 'matching', redoslijed: 'ordering', dopuna: 'fill',
@@ -114,7 +118,9 @@ function sadrzajVrste(zadatak, greska, slikaOpcije) {
     case 'visestruki_izbor':
       if (!['po odgovoru', 'sve ili ništa'].includes(zadatak.bodovanje)) return javi('bodovanje mora biti „po odgovoru” ili „sve ili ništa”')
       return { options: stavke(zadatak.ponudeno, 'ponudeno'), answer: { ...answer, kind: 'choice', correct: odgovor, ...(zadatak.bodovanje === 'po odgovoru' ? { scoring: 'per_choice' } : {}) } }
-    case 'povezivanje': return { left: stavke(zadatak.lijevo, 'lijevo'), right: stavke(zadatak.desno, 'desno'), answer: { ...answer, kind: 'matching', pairs: odgovor } }
+    case 'povezivanje':
+      for (const { oznaka } of zadatak.lijevo ?? []) if (!odgovor[oznaka]) javi(`nedostaje odgovor za stavku ${oznaka}`)
+      return { left: stavke(zadatak.lijevo, 'lijevo'), right: stavke(zadatak.desno, 'desno'), answer: { ...answer, kind: 'matching', pairs: odgovor } }
     case 'redoslijed': return { items: stavke(zadatak.stavke, 'stavke'), answer: { ...answer, kind: 'ordering', order: odgovor } }
     case 'tocno_netocno': return { statements: stavke(zadatak.tvrdnje, 'tvrdnje'), answer: { ...answer, kind: 'true_false', values: odgovor } }
     case 'dopuna': return {
@@ -159,7 +165,8 @@ export function sastaviIspit(zapisi, procitajPrilog) {
   }
   const [ispit] = ispiti
   provjeriIspit(ispit, zadatci, greska)
-  if (greske.length) throw new UvozError(greske)
+  // Bez predmeta i roka nema ni ključa ispita; ostalo se prijavljuje zajedno sa zadacima.
+  if (!PREDMETI[ispit.predmet] || !ROKOVI[ispit.rok]) throw new UvozError(greske)
 
   const subject = PREDMETI[ispit.predmet]
   const [season, rok] = ROKOVI[ispit.rok]
@@ -171,7 +178,8 @@ export function sastaviIspit(zapisi, procitajPrilog) {
     if (!nastavci.has(nastavak)) { greska(oznaka, `nepodržan prilog ${item?.datoteka}`); return '' }
     const data = procitajPrilog(item.datoteka)
     if (!data) { greska(oznaka, `prilog ${item.datoteka} ne postoji`); return '' }
-    if (sha256(data) !== item.sha256) greska(oznaka, `sha256 priloga ${item.datoteka} ne odgovara`)
+    if (nastavci === SLIKE && !tekst(item.alt)) greska(oznaka, 'slika nema opis')
+    if (item.sha256 !== undefined && sha256(data) !== item.sha256) greska(oznaka, `sha256 priloga ${item.datoteka} ne odgovara`)
     // Naziv iz sadržaja: izvorni naziv bi mogao otkriti odgovor, a nova slika dobiva novu adresu.
     const naziv = `${sha256(data).slice(0, 16)}${nastavak}`
     prilozi.set(naziv, data)
@@ -256,7 +264,7 @@ export function sastaviIspit(zapisi, procitajPrilog) {
     if (blocks.reduce((sum, block) => sum + block.minutes, 0) !== ispit.trajanjeMin) greska('ispit', 'trajanje dijelova nije jednako trajanju ispita')
   }
 
-  const formulaPages = (ispit.knjizicaFormula || []).map((item, index) => ({ src: prilog('knjižica formula', item, SLIKE), alt: item.alt || `Knjižica formula, ${index + 1}. stranica` }))
+  const formulaPages = (ispit.knjizicaFormula || []).map((item, index) => ({ src: prilog('knjižica formula', { alt: 'stranica', ...item }, SLIKE), alt: item.alt || `Knjižica formula, ${index + 1}. stranica` }))
 
   const naziv = ispit.razina ? `razina ${ispit.razina}, ${rok}` : rok
   const exam = {
@@ -271,6 +279,7 @@ export function sastaviIspit(zapisi, procitajPrilog) {
     },
     questions,
   }
+  if (greske.length) throw new UvozError(greske)
   for (const problem of validateExam(exam).errors) greska(mjesto(problem.path || 'ispit'), problem.message)
   if (greske.length) throw new UvozError(greske)
 
@@ -312,6 +321,7 @@ function zapisi(datoteka, data) {
 }
 
 export function zapisiIspit({ subject, key, javni, tajni, stavka, prilozi }, javno, tajno) {
+  if (VLASTITI_SIMULATOR.has(subject)) throw new UvozError([`predmet ${subject} ima vlastiti simulator i ne uvozi se u zajednički kostur`])
   const tajnaDatoteka = path.join(tajno, subject, `${key}.json`)
   if (!smijeTajno(tajnaDatoteka)) {
     throw new UvozError([`${tajnaDatoteka} bi završio u repozitoriju koji nije ispitna-baza. Odaberi mapu izvan gita ili zanemarenu mapu.`])
@@ -332,19 +342,38 @@ export function osvjeziPopis(javno, subject, key, stavka) {
   zapisi(datoteka, serializeArtifact(index))
 }
 
+/** Najbliža mapa koja nosi oznaku predmeta, npr. …/FIZ ili …/HRV/A. */
+function predmetIzPutanje(mapa) {
+  return mapa.split(path.sep).reverse().map(dio => dio.replace(/-[AB]$/, '')).find(dio => PREDMETI[dio])
+}
+
+/** Iste praznine iz svih ispita zbrojene po vrsti, za pregled cijelog predmeta. */
+export function sazetak(rezultati) {
+  const zbroj = new Map()
+  for (const { datoteka, greske = [] } of rezultati) {
+    for (const greska of greske) {
+      const vrsta = greska.replace(/^[^:]+: /, greska.startsWith('ispit:') ? 'ispit: ' : 'zadatak: ').replace(/„.*”/s, '„…”')
+      const stavka = zbroj.get(vrsta) ?? { broj: 0, ispiti: new Set() }
+      stavka.broj += 1
+      stavka.ispiti.add(datoteka)
+      zbroj.set(vrsta, stavka)
+    }
+  }
+  return [...zbroj].map(([vrsta, { broj, ispiti }]) => ({ vrsta, broj, ispita: ispiti.size })).sort((a, b) => b.broj - a.broj)
+}
+
 /** Uvezi jedan ispit ili sve rokove iz mape predmeta. Neispravan ispit ne zaustavlja ostale. */
 export function uvezi(put, { javno, tajno, samoProvjera = false }) {
-  const jsonl = mapa => readdirSync(mapa).filter(naziv => naziv.endsWith('.jsonl')).sort().map(naziv => path.join(mapa, naziv))
-  // Mapa predmeta, ili korijen ispitne baze s mapom za svaki predmet.
+  // Mapa predmeta ili cijela baza, sa svim podmapama po razini.
   const datoteke = !statSync(put).isDirectory() ? [put]
-    : [put, ...Object.keys(PREDMETI).flatMap(predmet => ['', '-A', '-B'].map(razina => path.join(put, predmet + razina)))]
-      .filter(mapa => existsSync(mapa)).flatMap(jsonl)
+    : readdirSync(put, { recursive: true }).filter(naziv => naziv.endsWith('.jsonl')).sort().map(naziv => path.join(put, naziv))
   if (!datoteke.length) throw new Error(`U mapi ${put} nema nijedne datoteke .jsonl`)
   return datoteke.map(datoteka => {
     const mapa = path.dirname(path.resolve(datoteka))
     let zapisiDatoteke = []
     try {
       zapisiDatoteke = procitajZapise(readFileSync(datoteka, 'utf8'))
+      if (jeZapisBaze(zapisiDatoteke)) zapisiDatoteke = izBaze(zapisiDatoteke, { predmet: predmetIzPutanje(mapa) })
       const ispit = sastaviIspit(zapisiDatoteke, naziv => {
         const prilog = path.resolve(mapa, naziv)
         return prilog.startsWith(mapa + path.sep) && existsSync(prilog) ? readFileSync(prilog) : null
@@ -366,10 +395,12 @@ function main(args) {
   const javno = opcija('--javno')
   const tajno = opcija('--tajno')
   if (!args[0] || args[0].startsWith('--') || (!samoProvjera && (!javno || !tajno))) {
-    throw new Error('Uporaba: node scripts/qa/uvezi-ispit.mjs <ispit.jsonl | mapa predmeta> (--provjeri | --javno <mapa> --tajno <mapa>)')
+    throw new Error('Uporaba: node scripts/qa/uvezi-ispit.mjs <ispit.jsonl | mapa predmeta> (--provjeri [--sazetak] | --javno <mapa> --tajno <mapa>)')
   }
   const rezultati = uvezi(args[0], { javno, tajno, samoProvjera })
-  for (const { datoteka, ispit, greske } of rezultati) {
+  if (args.includes('--sazetak')) {
+    for (const { vrsta, broj, ispita } of sazetak(rezultati)) console.log(`${String(broj).padStart(6)}  u ${ispita} ispita  ${vrsta}`)
+  } else for (const { datoteka, ispit, greske } of rezultati) {
     if (ispit) console.log(`U redu  ${ispit.subject}/${ispit.key}: ${ispit.stavka.questionCount} zadataka, ${ispit.stavka.maxPoints} bodova, ${ispit.prilozi.size} priloga`)
     else console.error(`Nije objavljen  ${path.basename(datoteka)}, nedostaje ${greske.length}:\n${greske.map(greska => `  ${greska}`).join('\n')}`)
   }
