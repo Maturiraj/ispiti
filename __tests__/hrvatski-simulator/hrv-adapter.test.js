@@ -118,7 +118,9 @@ describe('hrvatski na poslužitelju', () => {
         const secret = secrets[String(q.id)]
         expect(secret.sol).toEqual(q.sol)
         expect(secret.exp).toBe(q.exp)
-        expect(secret.distraktori ?? null).toEqual(EXP_DISTRAKTORI[`${key}__${q.id}`] ?? null)
+        // Zapis koji službeni odgovor opisuje kao pogrešan ne izlazi.
+        const wrong = EXP_DISTRAKTORI[`${key}__${q.id}`] ?? null
+        expect(secret.distraktori ?? null).toEqual(wrong && q.sol.cl in wrong ? null : wrong)
       }
     }
   })
