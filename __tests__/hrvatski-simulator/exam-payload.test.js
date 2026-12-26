@@ -6,8 +6,10 @@ import { EXAMS, ESEJI } from '@/app/discere/hrvatski/simulator/data/exams/index.
 const EXAM = '2024_ljeto'
 const FREE_PRACTICE = '2016_ljeto_B'
 const ESEJ = Object.keys(ESEJI)[0]
-const SECRET = /"(sol|exp|distraktori|ocjenaKljuc)"/
+const SECRET = /"(sol|exp|expZaIspravak|distraktori|ocjenaKljuc)"/
 const correct = Object.fromEntries(EXAMS[EXAM].qs.map(q => [q.id, q.sol.cl]))
+/** Zadaci čije objašnjenje čeka ispravak: učenik ga ne dobiva. */
+const pending = new Set(EXAMS[EXAM].qs.filter(q => q.expZaIspravak).map(q => String(q.id)))
 const questionIds = EXAMS[EXAM].qs.map(q => String(q.id)).sort()
 
 const mocks = vi.hoisted(() => ({ ask: vi.fn(), aiOn: true, tier: 'free', user: { id: 'u1' }, db: null, seen: new Set() }))
@@ -95,7 +97,7 @@ describe('dohvat ispita', () => {
     useDb([official()])
     const after = await (await get(EXAM, 'practice')).json()
     expect(after.keys).toBe('full')
-    expect(after.qs.every(q => q.sol && q.exp)).toBe(true)
+    expect(after.qs.every(q => q.sol && (q.exp || pending.has(String(q.id))))).toBe(true)
     expect(after.qs.some(q => q.distraktori)).toBe(true)
   })
 })
@@ -120,7 +122,7 @@ describe('predaja', () => {
     mocks.tier = 'starter'
     const { details } = await (await grade({ answers: {} })).json()
     expect(Object.keys(details).sort()).toEqual(questionIds)
-    expect(Object.values(details).every(d => d.sol && d.exp)).toBe(true)
+    expect(Object.entries(details).every(([id, d]) => d.sol && (d.exp || pending.has(id)))).toBe(true)
     expect(Object.values(details).some(d => d.distraktori)).toBe(true)
   })
 
