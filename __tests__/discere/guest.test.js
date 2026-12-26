@@ -9,6 +9,10 @@ let user = null
 let db = createProgressDb()
 vi.mock('@/lib/supabase/server',()=>({createClient: async()=>({auth:{getUser:async()=>({data:{user}})},...db.client(user?.id ?? null)})}))
 vi.mock('@/lib/supabase/admin',()=>({createAdminClient:()=>db.admin}))
+/** Moguć odgovor na svaki zadatak, kakav se može odabrati u sučelju. */
+const fill = qs => Object.fromEntries(qs.map(q=>[q.id,
+  q.type === 'ms' ? ['A','B','C','D','E'].slice(0,q.nsel ?? 2) :
+  q.items ? Object.fromEntries(q.items.map((item,i)=>[item,(q.rights ?? q.opts)[i % (q.rights ?? q.opts).length]])) : 'A']))
 const row = (year,season='ljeto',level='A',verified=true) => ({year,season,level,verified,key:String(year)+season+level})
 it('uzima samo zadnji potvrđeni ljetni A rok i prati novi popis',()=>{
   const rows=[row(2024),row(2025,'jesen'),row(2026,'zima'),row(2025,'ljeto','B'),row(2025,'ljeto','A',false)]
@@ -18,10 +22,11 @@ it('uzima samo zadnji potvrđeni ljetni A rok i prati novi popis',()=>{
 })
 it('ograničava dohvat i predaju zasebno',()=>{
   const req = new Request('https://localhost',{headers:{'x-real-ip':'unit'}})
-  for(let i=0;i<6;i++) expect(limited(req,'grade',0)).toBe(false)
+  for(let i=0;i<10;i++) expect(limited(req,'grade',0)).toBe(false)
   expect(limited(req,'grade',1)).toBe(true)
   expect(limited(req,'exam',1)).toBe(false)
-  expect(limited(req,'grade',60000)).toBe(false)
+  expect(limited(req,'grade',60000)).toBe(true)
+  expect(limited(req,'grade',3600000)).toBe(false)
 })
 it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spremanja',async subject=>{
   const rows = await catalog(subject)
@@ -29,14 +34,21 @@ it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spr
   expect(key).toBeTruthy()
   const headers = {'x-real-ip':subject}
   const get = examKey=>GET(new Request('https://localhost/?mode=guest',{headers}),{params:{subject,examKey}})
-  const post = examKey=>POST(new Request('https://localhost',{headers,method:'POST',
-    body:JSON.stringify({examKey,answers:{},examMode:true,guest:true,attemptId:'guest-test'})}),{params:{subject}})
+  const post = (examKey,answers={})=>POST(new Request('https://localhost',{headers,method:'POST',
+    body:JSON.stringify({examKey,answers,examMode:true,guest:true,attemptId:'guest-test'})}),{params:{subject}})
   const response = await get(key)
   expect(response.status).toBe(200)
   const exam = await response.json()
   expect(exam.qs.length).toBeGreaterThan(0)
   expect(exam.qs.every(q=> !q.sol && !q.exp && !q.steps)).toBe(true)
-  const res = await post(key)
+  // Jedan odgovor ne daje rezultat, ni kad su ostali nemogući.
+  const [one,...rest] = exam.qs.filter(q=>q.type === 'mc')
+  for (const answers of [{}, {[one.id]:'A'}, {[one.id]:'A',...Object.fromEntries(rest.map(q=>[q.id,'?']))}]) {
+    const probe = await post(key,answers)
+    expect(probe.status).toBe(422)
+    expect(Object.keys(await probe.json())).toEqual(['error'])
+  }
+  const res = await post(key,fill(exam.qs))
   expect(res.status).toBe(200)
   const body = await res.json()
   // Ništa po zadatku: ni točno/netočno, ni službeni odgovor.
@@ -63,10 +75,11 @@ it('gostov rezultat ne mijenja percentil, ni nakon prijave', async () => {
   }
   const before = await percentile('u5')
   expect(before).toEqual({n:10,percentile:50})
+  const guestExam = await (await GET(new Request('https://localhost/?mode=guest',{headers:{'x-real-ip':'percentil'}}),{params:{subject:'soc',examKey:key}})).json()
   const res = await POST(new Request('https://localhost',{method:'POST',headers:{'x-real-ip':'percentil'},
-    body:JSON.stringify({examKey:key,answers:{},examMode:true,guest:true,attemptId:'guest-percentil'})}),{params:{subject:'soc'}})
+    body:JSON.stringify({examKey:key,answers:fill(guestExam.qs),examMode:true,guest:true,attemptId:'guest-percentil'})}),{params:{subject:'soc'}})
   expect(res.status).toBe(200)
-  expect((await res.json()).grade).toBe(1)
+  expect((await res.json()).grade).toBeGreaterThan(0)
   expect(db.inserts).toHaveLength(0)
   expect(await percentile('u5')).toEqual(before)
   expect(await percentile('novi-racun')).toEqual({n:10,percentile:null})

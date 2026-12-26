@@ -404,6 +404,7 @@ function PracticeTotals({ totals, onExit }) {
       <p style={{ color: 'var(--muted)', margin: '12px 0 20px' }}>
         {Number.isFinite(totals.pct) ? 'Rješenja i rezultat po zadacima otvaraju' : 'Rezultat i rješenja vježbe otvaraju'} se nakon prve predaje ovog ispita.
       </p>
+      {totals.serverSaved === false && <p>Rezultat ove vježbe nije spremljen.</p>}
       <button className="btn btn-g" onClick={onExit}>← Natrag</button>
     </div>
   )

@@ -800,7 +800,7 @@ describe('vježba prije prve predaje ne vraća rješenja', () => {
     const raw = await (await POST(...postRequest(practice('attempt-LOCK')))).text()
     for (const sentinel of [...SENTINELS, 'officialAnswers', 'review', 'scores', 'points', 'details', 'topicBreakdown', 'q1']) expect(raw).not.toContain(sentinel)
     expect(JSON.parse(raw)).toEqual(tier === 'free' ? { awaitingSubmission: true }
-      : { pct: 67, grade: 'dobar', cor: 2, total: 3, bodovi: 2, xpGain: 20, awaitingSubmission: true })
+      : { pct: 67, grade: 'dobar', cor: 2, total: 3, bodovi: 2, awaitingSubmission: true })
     // Zapis koji učenik smije čitati također nema podataka po temi.
     for (const row of db.table) expect(row.topic_breakdown).toEqual({})
     // Vježba nije predaja: ne otvara rješenja.

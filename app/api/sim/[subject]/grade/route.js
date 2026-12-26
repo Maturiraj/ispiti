@@ -330,7 +330,6 @@ function totalsOnly(result) {
     cor: Number(result.cor) || 0,
     total: Number(result.total) || 0,
     bodovi: result.bodovi ?? null,
-    xpGain: Number(result.xpGain) || 0,
     awaitingSubmission: true,
     ...(result.serverSaved === false && { serverSaved: false }),
   }
@@ -781,7 +780,7 @@ export async function POST(request, { params } = {}) {
   const insertError = await saveVerified(row, Object.keys(extras))
   if (insertError && insertError.code !== UNIQUE_VIOLATION) {
     console.error(`[sim/grade] ${subject}/${examKey}: rezultat nije upisan.`, insertError)
-    // Vježbu tada upisuje preglednik, kao nepotvrđen zapis.
+    // Preglednik vježbu nakon predaje upisuje kao nepotvrđen zapis, a prije nje javlja.
     result.serverSaved = false
   }
   if (insertError && examMode) {
