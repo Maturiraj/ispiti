@@ -342,7 +342,7 @@ export function FeedbackBox({ q, a, rev }) {
   )
 }
 
-export function AnswerHelper({ q, show, onToggle, autoExpand }) {
+export function AnswerHelper({ q, show, onToggle, autoExpand, isPro = false }) {
   // Reset AI stanja pri promjeni pitanja postiže se preko `key={q.id}` na pozivatelju
   // (vidi EngleskiSimulator.js), umjesto efekta koji resetira state — izbjegava se
   // setState-in-effect obrazac.
@@ -422,6 +422,7 @@ export function AnswerHelper({ q, show, onToggle, autoExpand }) {
     e('div', { className: 'ah-answer' }, e('div', { className: 'ah-answer-label' }, '💡 Točan odgovor'), getContent()),
     q.exp && e('div', { className: 'ah-exp' }, e('div', { className: 'ah-exp-label' }, '📖 Objašnjenje'), e('div', { className: 'ah-exp-text' }, q.exp)),
     !q.exp && (() => {
+      if (!isPro) return e('a', { className: 'ah-ai-btn', href: '/pro?plan=pro' }, '🔒 Otključaj AI uz Pro')
       if (aiState === 'idle') return e('button', { className: 'ah-ai-btn', onClick: fetchAi }, '🤖 AI objašnjenje')
       if (aiState === 'loading') return e('button', { className: 'ah-ai-btn loading', disabled: true }, '🤖 Generira...')
       if (aiState === 'error') return e('button', { className: 'ah-ai-btn', onClick: fetchAi }, '🤖 Pokušaj ponovo')
@@ -429,6 +430,9 @@ export function AnswerHelper({ q, show, onToggle, autoExpand }) {
     })(),
   )
 }
+
+/** Inačica za Pro: AI objašnjenje umjesto ponude. */
+export const ProAnswerHelper = props => e(AnswerHelper, { ...props, isPro: true })
 
 export function ContextPanel({ examKey, qid, examContext }) {
   const [open, setOpen] = useState(true)

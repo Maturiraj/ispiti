@@ -8,7 +8,7 @@ import { getExamsIndex, getLoadedSync, isExamLoaded, isRazinaLoaded, loadExamByK
 import { chk, grade, calcXpGain, scoreLookup, updateStreak, validateUserData, validateBookmarks } from '@/lib/engleski-simulator/scoring'
 import { submitGrade, newAttemptId, gradeErrorMessage } from '@/lib/engleski-simulator/gradeClient'
 import { GRADE_AUTO_RETRY_MAX_SEC } from '@/lib/exam-secrets/grade-policy'
-import { MCQ, InsQ, MatQ, FbQ, SaQ, FeedbackBox, AnswerHelper, ContextPanel, AudioPlayer, ModeSelect as EngModeSelect } from './components/SimSharedUI'
+import { MCQ, InsQ, MatQ, FbQ, SaQ, FeedbackBox, AnswerHelper, ProAnswerHelper, ContextPanel, AudioPlayer, ModeSelect as EngModeSelect } from './components/SimSharedUI'
 import { useTimer, warnMessage } from '@/lib/engleski-simulator/useTimer'
 import { getExamBlocks, totalMinutes, blockCountFromIndex } from '@/lib/engleski-simulator/examStructure'
 import { LL, TLBL, TBDG, TOPIC_LABELS, GC, LEVEL_NAMES, getLevel, xpProgress, xpToNext } from '@/lib/engleski-simulator/constants'
@@ -839,7 +839,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
                 {(q.type === 'sa' || q.type === 'es') && <SaQ q={q} a={answers[q.id]} setA={setAnswer} rev={!!rev[q.id]} />}
 
                 {!!rev[q.id] && <FeedbackBox q={q} a={answers[q.id]} rev={true} />}
-                {!examMode && hasKeys && <AnswerHelper key={q.id} q={q} show={!!rev[q.id]} autoExpand={false} onToggle={checkAnswer} />}
+                {!examMode && hasKeys && <AnswerHelper key={q.id} isPro={isPro} q={q} show={!!rev[q.id]} autoExpand={false} onToggle={checkAnswer} />}
               </>
             )}
 
@@ -1582,7 +1582,7 @@ export default function EngleskiSimulator() {
               TLBL={TLBL}
               TOPIC_LABELS={TOPIC_LABELS}
               LL={LL}
-              AnswerHelper={AnswerHelper}
+              AnswerHelper={isPro ? ProAnswerHelper : AnswerHelper}
               AnalyticsPanel={AnalyticsPanelBound}
               LEVEL_NAMES={LEVEL_NAMES}
               getLevel={getLevel}
