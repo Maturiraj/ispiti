@@ -98,6 +98,10 @@ Tuđi nacrt se ne vraća i ne predaje. Nacrt bez vlasnika (stariji zapis) ne pre
 prvo potvrđuje da su odgovori njegovi. Predaju koju je ruta trajno odbila (4xx osim 401 i 429)
 učenik može odbaciti; u ostalim slučajevima nacrt ostaje.
 
+**Bod svima.** Zadatke za koje je NCVVO bod priznao svim pristupnicima navodi
+`lib/exam-secrets/awarded.js`. Poslužitelj ih boduje kao točne i bez odgovora, a učenik nakon
+predaje uz njih vidi kratku napomenu. Njegov spremljeni odgovor ostaje nepromijenjen.
+
 **Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva
 samo ocjenu i bodove, bez rezultata po zadatku i službenih odgovora, i ne sprema se, pa u
 percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog

@@ -22,7 +22,7 @@ it('uzima samo zadnji potvrđeni ljetni A rok i prati novi popis',()=>{
 })
 it('ograničava dohvat i predaju zasebno',()=>{
   const req = new Request('https://localhost',{headers:{'x-real-ip':'unit'}})
-  for(let i=0;i<10;i++) expect(limited(req,'grade',0)).toBe(false)
+  for(let i=0;i<40;i++) expect(limited(req,'grade',0)).toBe(false)
   expect(limited(req,'grade',1)).toBe(true)
   expect(limited(req,'exam',1)).toBe(false)
   expect(limited(req,'grade',60000)).toBe(true)
