@@ -93,8 +93,9 @@ Jedinstveni indeks dopušta jedan takav ispit po učeniku, predmetu i roku. Pono
 iste predaje (isti `attemptId` i isti odgovori) vraća izvorni rezultat. Svaka druga predaja istog
 ispita ocjenjuje se kao vježba (`repeated`), bez novog zapisa i bez XP-a.
 
-**Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva ocjenu,
-ali se ne sprema, pa u percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog
+**Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva
+samo ocjenu i bodove, bez rezultata po zadatku i službenih odgovora, i ne sprema se, pa u
+percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog
 zapisa ima `no-store`.
 
 Odgovori svih ruta imaju `Cache-Control: private, no-store` i `Vary: Cookie`. Potrebne su

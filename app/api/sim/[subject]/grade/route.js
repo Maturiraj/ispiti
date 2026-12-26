@@ -572,6 +572,11 @@ export async function POST(request, { params } = {}) {
   const supabase = await createClient()
   const { data: auth } = await supabase.auth.getUser()
   const user = auth?.user
+  // Gost se izričito predstavlja: istekla sesija mora vratiti 401 i sačuvati odgovore.
+  if (!user && body.guest === true && examMode && ['eng','soc','mat','hrv'].includes(subject)) {
+    const { guestExam } = await import('@/lib/exam-secrets/guest')
+    return guestExam(request, subject, examKey, body.answers)
+  }
   if (!user) return fail('Prijava je obavezna.', 401)
   const biology = subject === 'bio'
   if (biology && !isBiologyExamAvailable()) return fail('Predmet nije dostupan.', 404)
