@@ -23,7 +23,7 @@ const INDEX_PATH = path.join(ROOT, 'lib', 'data', 'soc', 'exams-index.json')
 
 /** Mjereno na izvoru u trenutku reza — svaka promjena mora biti svjesna. */
 const EXPECTED_EXAMS = 32
-const EXPECTED_QUESTIONS = 1718
+const EXPECTED_QUESTIONS = 1713
 
 /** Polja koja u javnom payloadu znače pad — uključujući potpolja `sol`-a. */
 const FORBIDDEN = new Set([

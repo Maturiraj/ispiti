@@ -308,7 +308,7 @@ izvedeni `nsel` (`sol.cls.length`), jer MSQ bezuvjetno ispisuje „Odaberi N odg
 Ocjenjivanje je prijepis `chk`/`grade`/`calcXpGain` iz istog HTML-a u
 `lib/sociologija/scoring.js` (HTML ih zadržava jer plaćeni tier ocjenjuje lokalno).
 `__tests__/discere/soc-scoring-parity.test.js` izvlači referentne funkcije acornom ravno iz
-isporučenog HTML-a i uspoređuje ih s modulom nad sva 32 ispita i 3 skupa odgovora — 5154
+isporučenog HTML-a i uspoređuje ih s modulom nad sva 32 ispita i 3 skupa odgovora — 5139
 usporedbi po pitanju plus `cor/total/pct/ocjena` po ispitu. Svako
 zatvoreno pitanje ima ključ, što čuva test modula `sadrzaj`. Čuvar `if(!q||!q.sol) return null` u engineu nije
 kozmetika: free korisnik u ispitnom modu dobiva SVA pitanja bez ključa, pa bi bez njega
