@@ -33,12 +33,12 @@ describe('ExamShell', () => {
     const onExit = vi.fn()
     render(<ExamShell exam={exam()} onComplete={onComplete} onExit={onExit} />)
 
-    expect(screen.getByText('1 / 2')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name:'Idi na zadatak' }).value).toBe('0')
     await userEvent.click(screen.getByLabelText('B'))
     await userEvent.click(screen.getByRole('button', { name:'Označi pitanje' }))
     await userEvent.click(screen.getByRole('button', { name:'Sljedeće' }))
 
-    expect(screen.getByText('2 / 2')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name:'Idi na zadatak' }).value).toBe('1')
     await userEvent.click(screen.getByLabelText('B'))
     await userEvent.click(screen.getByRole('button', { name:'Prethodno' }))
     expect(screen.getByLabelText('B').checked).toBe(true)

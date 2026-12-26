@@ -48,7 +48,7 @@ const PUBLIC_QUESTION_FIELDS = Object.freeze([
 const SECRET_QUESTION_FIELDS = Object.freeze(['answer', 'solution', 'explanation'])
 
 /** Meta polja ispita koja smiju u klijent. */
-const PUBLIC_META_FIELDS = Object.freeze(['subject', 'key', 'kind', 'year', 'season', 'level', 'label', 'durationSec', 'questionCount', 'maxPoints'])
+const PUBLIC_META_FIELDS = Object.freeze(['subject', 'key', 'kind', 'year', 'season', 'level', 'label', 'durationSec', 'questionCount', 'maxPoints', 'blocks', 'formulaPages'])
 
 function pick(source, fields) {
   const out = {}

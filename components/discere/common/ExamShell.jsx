@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import QuestionRenderer from './QuestionRenderer'
 import ExamReview from './ExamReview'
+import { Figure } from './Stimulus'
 import AssessmentDialog from './AssessmentDialog'
 import { LockedResultsBlock } from '@/components/discere/paywall'
 import { buildResult, scoreExam } from '@/lib/discere/scoring'
@@ -23,6 +24,12 @@ function countLeaves(questions) {
   return questions.reduce((count, question) => count + (question.children ? countLeaves(question.children) : 1), 0)
 }
 
+function isAnsweredQuestion(question, responses) {
+  return question.children
+    ? question.children.every(child => isAnsweredQuestion(child, responses))
+    : answeredCount({ value: responses[question.id] }) === 1
+}
+
 export default function ExamShell({ exam, onExit, onComplete, session, canSeeReview = true }) {
   const [localIndex, setIndex] = useState(0)
   const [localResponses, setResponses] = useState({})
@@ -32,6 +39,7 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
   const localPlaybackRef=useRef({})
   const [mediaStatus,setMediaStatus]=useState({})
   const [confirming, setConfirming] = useState(false)
+  const [showFormulas, setShowFormulas] = useState(false)
   const [localResult, setResult] = useState(null)
   const [localRemaining, setRemaining] = useState(Math.max(0, exam?.meta?.durationSec || 0))
   const startedAtRef = useRef(new Date().toISOString())
@@ -39,6 +47,9 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
   const index = session?.view?.index ?? localIndex
   const flagged = session?.view?.flagged ?? localFlagged
   const notebooks = session?.view?.notebooks ?? localNotebooks
+  const block = session?.block
+  const firstIndex = block?.first ?? 0
+  const lastIndex = block?.last ?? (exam?.questions?.length ?? 1) - 1
   const navigate = next => session?.onNavigate ? session.onNavigate(next) : setIndex(next)
   const responses = session ? session.responses : localResponses
   const result = session ? session.result : localResult
@@ -120,7 +131,7 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
             </>
           )}
           <p style={{fontSize:13, color:'var(--muted)'}}>Neodgovoreno: {result.unansweredCount ?? result.unanswered.length}</p>
-          {session?.serverGraded && <p role="status">Rezultat je spremljen.</p>}
+          {session?.serverGraded && <p role="status">{result.repeated ? 'Ovaj si ispit već predao/la. Službeni rezultat ostaje prvi, a ova predaja je vježba i ne sprema se.' : 'Rezultat je spremljen.'}</p>}
           <button type="button" onClick={onExit} aria-label="Izlaz" style={{marginTop:18, padding:'10px 16px', borderRadius:10, border:'1px solid var(--bdr)', background:'var(--s2)', color:'var(--text)', cursor:'pointer'}}>Izlaz</button>
         </div>
         {session?.serverGraded
@@ -144,19 +155,29 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
   const isFlagged = flagged.includes(current.id)
 
   return (
-    <main style={{minHeight:'100vh', background:'var(--bg)', color:'var(--text)', padding:'18px'}}>
+    <main style={{minHeight:'100vh', background:'var(--bg)', color:'var(--text)', padding:'18px 18px 88px'}}>
       <div style={{maxWidth:920, margin:'0 auto'}}>
         <header style={{display:'flex', alignItems:'center', gap:12, flexWrap:'wrap', padding:'12px 0 18px'}}>
           <button type="button" onClick={onExit} aria-label="Izlaz" style={{padding:'8px 12px', borderRadius:9, border:'1px solid var(--bdr)', background:'var(--s1)', color:'var(--text)', cursor:'pointer'}}>← Izlaz</button>
           <div style={{minWidth:0, flex:1}}>
             <strong style={{display:'block'}}>{exam.meta.label}</strong>
-            <span style={{fontSize:12, color:'var(--muted)'}}>{index + 1} / {questions.length}</span>
+            <label style={{display:'inline-flex', alignItems:'center', gap:6, fontSize:14, color:'var(--muted)'}}>
+              <span>Zadatak</span>
+              <select aria-label="Idi na zadatak" value={index} onChange={event => navigate(Number(event.target.value))} style={{minHeight:36, fontSize:16, borderRadius:8, border:'1px solid var(--bdr)', background:'var(--s2)', color:'var(--text)'}}>
+                {questions.slice(firstIndex, lastIndex + 1).map((question, offset) => <option key={question.id} value={firstIndex + offset}>
+                  {firstIndex + offset + 1}{isAnsweredQuestion(question, responses) ? ' ✓' : ''}{flagged.includes(question.id) ? ' ★' : ''}
+                </option>)}
+              </select>
+              <span>od {questions.length}</span>
+            </label>
+            {block && <span style={{display:'block', fontSize:13, color:'var(--muted)'}}>{block.label} · dio {block.index + 1} od {block.count}</span>}
           </div>
-          <div aria-label="Preostalo vrijeme" style={{fontVariantNumeric:'tabular-nums', fontWeight:700}}>{formatTime(remaining)}</div>
+          <div role="timer" aria-label={block ? 'Preostalo vrijeme za ovaj dio' : 'Preostalo vrijeme'} style={{fontVariantNumeric:'tabular-nums', fontWeight:700}}>{formatTime(remaining)}</div>
         </header>
 
         <div style={{display:'flex', justifyContent:'space-between', gap:12, alignItems:'center', marginBottom:12, color:'var(--muted)', fontSize:12}}>
           <span>Neodgovoreno: {unansweredCount}</span>
+          {exam.meta.formulaPages?.length > 0 && <button type="button" onClick={() => setShowFormulas(true)} style={{marginLeft:'auto', border:'1px solid var(--bdr)', background:'transparent', color:'var(--text)', borderRadius:9, padding:'7px 10px', cursor:'pointer'}}>Knjižica formula</button>}
           <button type="button" onClick={toggleFlag} aria-label={isFlagged ? 'Ukloni oznaku pitanja' : 'Označi pitanje'} style={{border:'1px solid var(--bdr)', background:isFlagged ? 'var(--s2)' : 'transparent', color:'var(--text)', borderRadius:9, padding:'7px 10px', cursor:'pointer'}}>
             {isFlagged ? '★ Označeno' : '☆ Označi'}
           </button>
@@ -170,12 +191,14 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
         </section>
 
         <nav aria-label="Navigacija ispita" style={{display:'flex', gap:10, marginTop:14}}>
-          <button type="button" onClick={() => navigate(Math.max(0, index - 1))} disabled={index === 0} aria-label="Prethodno" style={{padding:'11px 15px', borderRadius:10, border:'1px solid var(--bdr)', background:'var(--s1)', color:'var(--text)'}}>Prethodno</button>
+          <button type="button" onClick={() => navigate(Math.max(firstIndex, index - 1))} disabled={index <= firstIndex} aria-label="Prethodno" style={{padding:'11px 15px', borderRadius:10, border:'1px solid var(--bdr)', background:'var(--s1)', color:'var(--text)'}}>Prethodno</button>
           <div style={{flex:1}}/>
-          {index < questions.length - 1 ? (
-            <button type="button" onClick={() => navigate(Math.min(questions.length - 1, index + 1))} aria-label="Sljedeće" style={{padding:'11px 15px', borderRadius:10, border:0, background:'var(--blue)', color:'#fff', fontWeight:700}}>Sljedeće</button>
+          {index < lastIndex ? (
+            <button type="button" onClick={() => navigate(Math.min(lastIndex, index + 1))} aria-label="Sljedeće" style={{padding:'11px 15px', borderRadius:10, border:0, background:'var(--accent, var(--blue))', color:'var(--on-accent, #fff)', fontWeight:700}}>Sljedeće</button>
+          ) : block && block.index < block.count - 1 ? (
+            <button type="button" onClick={() => setConfirming(true)} style={{padding:'11px 15px', borderRadius:10, border:0, background:'var(--accent, var(--blue))', color:'var(--on-accent, #fff)', fontWeight:700}}>Završi ovaj dio</button>
           ) : !session?.submissionPending && (
-            <button type="button" disabled={!listeningReady} onClick={() => setConfirming(true)} aria-label="Predaj ispit" style={{padding:'11px 15px', borderRadius:10, border:0, background:'var(--blue)', color:'#fff', fontWeight:700,opacity:listeningReady?1:0.5,cursor:listeningReady?'pointer':'default'}}>Predaj ispit</button>
+            <button type="button" disabled={!listeningReady} onClick={() => setConfirming(true)} aria-label="Predaj ispit" style={{padding:'11px 15px', borderRadius:10, border:0, background:'var(--accent, var(--blue))', color:'var(--on-accent, #fff)', fontWeight:700,opacity:listeningReady?1:0.5,cursor:listeningReady?'pointer':'default'}}>Predaj ispit</button>
           )}
         </nav>
         {!listeningReady&&!session?.submissionPending&&<p role="status" style={{lineHeight:1.65}}>Prije predaje dovrši barem jedno slušanje svake snimke i riješi prijavljenu pogrešku zvuka. Ako zvuk nije dostupan, izađi iz provjere bez dodjele rezultata; tehnički problem nije netočan odgovor.</p>}
@@ -189,17 +212,33 @@ export default function ExamShell({ exam, onExit, onComplete, session, canSeeRev
                   {session.busy ? 'Šaljem predaju…' : session.retryIn > 0 ? `Ponovi predaju za ${session.retryIn} s` : 'Ponovno pošalji istu predaju'}
                 </button>
               </>
-            : remaining === 0 && index < questions.length - 1 && <button type="button" disabled={!listeningReady} onClick={() => setConfirming(true)}>Predaj ispit</button>}
+            : remaining === 0 && index < lastIndex && (!block || block.index === block.count - 1) && <button type="button" disabled={!listeningReady} onClick={() => setConfirming(true)}>Predaj ispit</button>}
         </div>}
       </div>
 
-      {confirming && (
+      {showFormulas && <AssessmentDialog label="Knjižica formula" onCancel={() => setShowFormulas(false)}>
+        <div style={{position:'sticky', top:0, display:'flex', justifyContent:'flex-end', paddingBottom:8}}>
+          <button data-dialog-cancel type="button" onClick={() => setShowFormulas(false)} style={{minHeight:44, padding:'8px 16px', borderRadius:9, border:0, background:'var(--accent, var(--blue))', color:'var(--on-accent, #fff)', fontWeight:700}}>Zatvori</button>
+        </div>
+        {exam.meta.formulaPages.map(page => <Figure key={page.src} asset={page} />)}
+      </AssessmentDialog>}
+      {confirming && block && block.index < block.count - 1 && (
+        <AssessmentDialog label="Završetak dijela" onCancel={() => setConfirming(false)}>
+            <h2 style={{marginTop:0}}>Želiš li završiti ovaj dio?</h2>
+            <p style={{color:'var(--muted)'}}>Na zadatke iz dijela „{block.label}” poslije se ne možeš vratiti.</p>
+            <div style={{display:'flex', gap:10, justifyContent:'flex-end'}}>
+              <button data-dialog-cancel type="button" onClick={() => setConfirming(false)} style={{padding:'10px 14px'}}>Odustani</button>
+              <button type="button" onClick={() => { setConfirming(false); session.onFinishBlock() }} style={{padding:'10px 14px', background:'var(--accent, var(--blue))', color:'var(--on-accent, #fff)', border:0, borderRadius:9}}>Završi dio</button>
+            </div>
+        </AssessmentDialog>
+      )}
+      {confirming && !(block && block.index < block.count - 1) && (
         <AssessmentDialog label="Potvrda predaje" onCancel={() => setConfirming(false)}>
             <h2 style={{marginTop:0}}>Želiš li predati ispit?</h2>
             <p style={{color:'var(--muted)'}}>Neodgovoreno: {unansweredCount}. Nakon predaje prikazat će se rezultat.</p>
             <div style={{display:'flex', gap:10, justifyContent:'flex-end'}}>
               <button data-dialog-cancel type="button" onClick={() => setConfirming(false)} style={{padding:'10px 14px'}}>Odustani</button>
-              <button type="button" onClick={submit} disabled={Boolean(session?.busy)||!listeningReady} aria-label="Potvrdi predaju" style={{padding:'10px 14px', background:'var(--blue)', color:'#fff', border:0, borderRadius:9}}>Potvrdi predaju</button>
+              <button type="button" onClick={submit} disabled={Boolean(session?.busy)||!listeningReady} aria-label="Potvrdi predaju" style={{padding:'10px 14px', background:'var(--accent, var(--blue))', color:'var(--on-accent, #fff)', border:0, borderRadius:9}}>Potvrdi predaju</button>
             </div>
         </AssessmentDialog>
       )}

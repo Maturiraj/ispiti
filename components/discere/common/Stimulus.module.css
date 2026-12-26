@@ -1,0 +1,8 @@
+.text { padding: 14px 16px; margin: 0 0 16px; border: 1px solid var(--bdr); border-radius: 10px; background: var(--s2); white-space: pre-wrap; line-height: 1.65; }
+.code { padding: 14px 16px; margin: 0 0 16px; border: 1px solid var(--bdr); border-radius: 10px; background: var(--s2); overflow-x: auto; font-size: 14px; line-height: 1.6; }
+.source { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+/* Slike iz knjižice imaju crne linije, pa i u tamnoj temi trebaju bijelu podlogu. */
+.figure { margin: 0 0 16px; }
+.figure img { display: block; max-width: 100%; height: auto; padding: 10px; box-sizing: border-box; border-radius: 10px; background: #fff; }
+.figure figcaption { margin-top: 2px; font-size: 13px; }
+.figure a { display: inline-flex; align-items: center; min-height: 32px; color: var(--muted); }

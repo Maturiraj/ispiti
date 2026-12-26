@@ -15,3 +15,9 @@
 .explanation { margin-top: 18px; padding: 16px; border-radius: 10px; background: var(--s2); }
 .explanation h4 { font-size: 13px; margin: 0; }
 @media (max-width: 480px) { .body { padding: 4px 16px 16px; } .summary { padding: 16px; } }
+.criteria { margin: 16px 0; padding: 0; border: 0; }
+.criteria legend { padding: 0; font-size: 14px; font-weight: 700; }
+.criteria label { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 44px; border-bottom: 1px solid var(--bdr); font-size: 16px; }
+.criteria input { width: 20px; height: 20px; accent-color: var(--accent, var(--blue)); }
+.criteria p { font-size: 14px; font-weight: 700; }
+.points { color: var(--muted); font-size: 13px; }

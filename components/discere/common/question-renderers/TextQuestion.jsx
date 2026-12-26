@@ -1,5 +1,7 @@
 'use client'
 import React, { useId } from 'react'
+import RichText from '../RichText'
+import { plainText } from '@/lib/discere/rich-text'
 
 export default function TextQuestion({ question, value, onChange, disabled = false }) {
   const descriptionId = useId()
@@ -7,21 +9,36 @@ export default function TextQuestion({ question, value, onChange, disabled = fal
   const algebra = question.answer?.algebra
   if (question.type === 'fill') {
     const values = value && typeof value === 'object' ? value : {}
+    const bank = question.wordBank
+    // U letter modu ponuda počinje slovom („A. kiša”), a odgovor je samo slovo.
+    const bankValue = (word) => question.mode === 'letter' ? word.trim().split(/[.)\s]/)[0] : word
     return (
       <div style={{display:'grid', gap:12}}>
+        {bank && <ul aria-label="Ponuđene riječi" style={{display:'flex', flexWrap:'wrap', gap:8, listStyle:'none', padding:0, margin:0}}>
+          {bank.map((word) => <li key={word} style={{padding:'6px 10px', borderRadius:8, border:'1px solid var(--bdr)', background:'var(--s2)'}}><RichText text={word} /></li>)}
+        </ul>}
         {(question.gaps || []).map((gap, index) => {
           const label = gap.label || `Praznina ${index + 1}`
           return (
             <label key={gap.id} style={{display:'grid', gap:6}}>
-              <span style={{fontSize:13, fontWeight:600}}>{label}</span>
-              <input
-                aria-label={label}
+              <span style={{fontSize:15, fontWeight:600}}><RichText text={label} /></span>
+              {bank ? <select
+                aria-label={plainText(label)}
+                value={values[gap.id] ?? ''}
+                onChange={(event) => onChange({ ...values, [gap.id]: event.target.value })}
+                disabled={disabled}
+                style={{width:'100%', fontSize:16, padding:'11px 12px', borderRadius:9, border:'1px solid var(--bdr)', background:'var(--s2)', color:'var(--text)'}}
+              >
+                <option value="">Odaberi…</option>
+                {bank.map((word) => <option key={word} value={bankValue(word)}>{plainText(word)}</option>)}
+              </select> : <input
+                aria-label={plainText(label)}
                 type="text"
                 value={values[gap.id] ?? ''}
                 onChange={(event) => onChange({ ...values, [gap.id]: event.target.value })}
                 disabled={disabled}
-                style={{width:'100%', boxSizing:'border-box', padding:'11px 12px', borderRadius:9, border:'1px solid var(--bdr)', background:'var(--s2)', color:'var(--text)'}}
-              />
+                style={{width:'100%', boxSizing:'border-box', fontSize:16, padding:'11px 12px', borderRadius:9, border:'1px solid var(--bdr)', background:'var(--s2)', color:'var(--text)'}}
+              />}
             </label>
           )
         })}

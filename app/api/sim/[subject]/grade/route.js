@@ -10,8 +10,8 @@ import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
 import { checkRateLimit, consumeRateLimitSlots } from '@/lib/rate-limit'
 import { getAdapter } from '@/lib/exam-secrets/registry'
 import { collectQuestionIds, stripQuestions } from '@/lib/exam-secrets'
-import { canonicalManualReview, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
-import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
+import { canonicalManualReview, canonicalOfficialReview, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
+import { canAccessCanonicalExam, isCanonicalExamAvailable, isCanonicalSubject, loadExamVersion } from '@/lib/discere/content-loader'
 import {
   DAY_MS,
   GRADE_DAILY_BUDGET,
@@ -29,6 +29,8 @@ const ATTEMPT_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/
 /** Gornje granice ulaza — sve što ih probije je napad, ne pokušaj. */
 const MAX_ANSWER_ENTRIES = 500
 const MAX_ANSWER_STRING = 2000
+/** Esej od 400 i više riječi; vrijedi samo za tekst koji je izravan odgovor na zadatak. */
+const MAX_ESSAY_STRING = 12000
 const MAX_NESTED_ENTRIES = 64
 const MAX_DURATION_SEC = 24 * 60 * 60
 const MAX_QTIME_SEC = 24 * 60 * 60
@@ -94,8 +96,8 @@ function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function isSafeText(value) {
-  return typeof value === 'string' && value.length <= MAX_ANSWER_STRING && !value.includes('\u0000')
+function isSafeText(value, max = MAX_ANSWER_STRING) {
+  return typeof value === 'string' && value.length <= max && !value.includes('\u0000')
 }
 
 function isSafeScalar(value) {
@@ -106,6 +108,7 @@ function isSafeScalar(value) {
 
 /** Odgovor je skalar, ili plitka struktura skalara (npr. mapa parova kod 'mat'). */
 function isSafeAnswer(value, depth = 0) {
+  if (depth === 0 && isSafeText(value, MAX_ESSAY_STRING)) return true
   if (isSafeScalar(value)) return true
   if (depth >= 2) return false
   if (Array.isArray(value)) {
@@ -462,7 +465,7 @@ async function insertBiologyProgress(db, row, extraColumns) {
   return fallback.error
 }
 
-function buildBiologyBody(result, paid, version, attemptId, secrets) {
+function buildBiologyBody(result, paid, version, attemptId, secrets, subject) {
   const body = buildBody(result, paid)
   const manual = Object.fromEntries(Object.entries(body.review?.manual ?? {})
     .map(([id, fields]) => [id, canonicalManualReview(fields, secrets[id])]))
@@ -473,7 +476,9 @@ function buildBiologyBody(result, paid, version, attemptId, secrets) {
     ...version,
     attemptId,
     serverSaved: true,
-    review: { manual },
+    // Službeni odgovori su besplatni uz spremljenu predaju, a objašnjenja u plaćenom paketu.
+    // Biologija je još u provjeri pa ih ne dobiva nitko.
+    review: { manual, ...(subject !== 'bio' ? { official: canonicalOfficialReview(result.scores, secrets, paid), explanationsLocked: !paid } : {}) },
     summary: {
       earnedPoints: earned_points,
       maxPoints: max_points,
@@ -485,24 +490,29 @@ function buildBiologyBody(result, paid, version, attemptId, secrets) {
   }
 }
 
-async function gradeBiology({ db, submission, version, exam, adapter, publicQs, paid, loadSecretsOrFail }) {
-  const { userId, attemptId, subject, examKey, examMode, answers, qTimes, durationSec } = submission
+async function gradeBiology({ db, submission: received, version, exam, adapter, publicQs, paid, loadSecretsOrFail }) {
+  const { userId, attemptId, subject, examKey, examMode, answers, qTimes, durationSec } = received
+  // Objavljeni predmeti imaju jedan službeni rezultat po ispitu, kao i ostali (ADR-001 §5).
+  // Biologija je u provjeri i sprema svaki pokušaj.
+  const official = subject !== 'bio'
+  const submission = official ? { ...received, attemptId: `exam:${subject}:${examKey}` } : received
   const revisionSuffix = createHash('sha256').update(JSON.stringify([version.revision, version.contentVersion]))
     .digest('hex').slice(0, 20)
   if (!attemptId.endsWith(`-${revisionSuffix}`)) return biologyAttemptConflict()
 
-  const cacheKey = `bio-admission|${userId}|${attemptId}`
+  const cacheKey = `canonical-admission|${userId}|${attemptId}`
   const fingerprint = createHash('sha256').update(stableStringify({
     subject, examKey, examMode, ...version, answers, qTimes, durationSec,
   })).digest('hex')
 
   try {
     const admitted = readBiologyAdmission(cacheKey)
-    const prior = await findBiologyProgress(db, userId, attemptId)
+    const prior = await findBiologyProgress(db, userId, submission.attemptId)
     if (prior.error) return biologySaveFailed()
-    if ((admitted && admitted !== fingerprint) || (prior.data && !matchesBiologySubmission(prior.data, submission))) {
+    if ((admitted && admitted !== fingerprint) || (prior.data && !official && !matchesBiologySubmission(prior.data, submission))) {
       return biologyAttemptConflict()
     }
+    let repeated = Boolean(official && prior.data && !matchesBiologySubmission(prior.data, submission))
 
     // A browser-owned progress row alone does not prove quota admission.
     // The in-process marker permits retries after an interrupted save. A
@@ -512,8 +522,8 @@ async function gradeBiology({ db, submission, version, exam, adapter, publicQs, 
       if (limit.limited) {
         return fail(`Pokušaj ponovno za ${limit.retryAfterSec} s.`, 429, { 'Retry-After': String(limit.retryAfterSec) })
       }
-      // QA biology does not distribute keys to any tier, so protection
-      // against repeated probing applies to every new biology attempt.
+      // Canonical exams do not distribute keys before submission to any tier,
+      // so protection against repeated probing applies to every new attempt.
       const budget = await consumeBudgetSlot(userId, subject, examKey, examMode)
       if (!budget.ok) {
         return fail('Iskorišten je dnevni budžet za ovaj ispit. Pokušaj ponovno nakon isteka ograničenja.', 429,
@@ -526,20 +536,27 @@ async function gradeBiology({ db, submission, version, exam, adapter, publicQs, 
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti. Pokušaj ponovno.', 503)
     const result = await adapter.score(publicQs, secrets, answers)
     const extras = progressExtras(result)
-    const row = buildProgressRow(submission, exam, result, extras)
+    const row = { ...buildProgressRow(submission, exam, result, extras), ...(official ? { source: 'ispit', verified: true } : {}) }
     let saved = prior.data
     if (!saved) {
       // A missing attempt_id remains a save failure even on the legacy
       // result schema. Retrying without the ID cannot guarantee one row.
-      const error = await insertBiologyProgress(db, row, Object.keys(extras))
+      const error = official
+        ? await saveVerified(row, Object.keys(extras))
+        : await insertBiologyProgress(db, row, Object.keys(extras))
       if (error) {
-        const persisted = await findBiologyProgress(db, userId, attemptId)
+        const persisted = await findBiologyProgress(db, userId, submission.attemptId)
         if (persisted.error || !persisted.data) return biologySaveFailed()
         saved = persisted.data
+        // Istodobna druga predaja već je upisala službeni rezultat.
+        repeated = Boolean(official && !matchesBiologySubmission(saved, submission))
       }
     }
-    if (saved && !matchesBiologyProgress(saved, row, submission)) return biologyAttemptConflict()
-    return NextResponse.json(buildBiologyBody(result, paid, version, attemptId, secrets), { headers: HEADERS })
+    if (saved && !repeated && !matchesBiologyProgress(saved, row, submission)) return biologyAttemptConflict()
+    return NextResponse.json({
+      ...buildBiologyBody(result, paid, version, attemptId, secrets, subject),
+      ...(repeated ? { repeated: true, serverSaved: false } : {}),
+    }, { headers: HEADERS })
   } catch {
     return biologySaveFailed()
   }
@@ -578,8 +595,11 @@ export async function POST(request, { params } = {}) {
     return guestExam(request, subject, examKey, body.answers)
   }
   if (!user) return fail('Prijava je obavezna.', 401)
-  const biology = subject === 'bio'
-  if (biology && !isBiologyExamAvailable()) return fail('Predmet nije dostupan.', 404)
+  // Zajednički kostur (biologija je bila prva) ima potvrđenu reviziju i spremljen rezultat.
+  const biology = isCanonicalSubject(subject)
+  if (biology && !isCanonicalExamAvailable(subject)) return fail('Predmet nije dostupan.', 404)
+  // Zajednički kostur nema vježbu, a ocjena vježbe otkrila bi rješenja prije službene predaje.
+  if (biology && subject !== 'bio' && !examMode) return fail('Vježbanje za ovaj predmet nije dostupno.', 400)
 
   const adapter = getAdapter(subject)
   if (!adapter) return fail('Predmet nije dostupan.', 404)
@@ -591,11 +611,11 @@ export async function POST(request, { params } = {}) {
   const paid = isPaidTier(tier)
   let version = null
   if (biology) {
-    if (!canAccessBiologyExam(paid)) return fail('Ovaj ispit nije dostupan za tvoj paket.', 403)
+    if (!canAccessCanonicalExam(subject, paid)) return fail('Ovaj ispit nije dostupan za tvoj paket.', 403)
     if (typeof body.revision !== 'string' || typeof body.contentVersion !== 'string') {
       return fail('Za predaju ispita potrebna je revizija sadržaja.', 400)
     }
-    version = await loadExamVersion(subject, examKey)
+    version = await loadExamVersion(subject, examKey, exam)
     if (!version || (exam.meta?.version && exam.meta.version !== version.contentVersion)) {
       return fail('Revizija ispita trenutno nije dostupna.', 503)
     }

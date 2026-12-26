@@ -128,7 +128,7 @@ describe('lib/discere/theme', () => {
 
   it('maps subjectThemeStyle() onto the --accent* / --content-font tokens', () => {
     const vars = subjectStyleVars('mat')
-    expect(Object.keys(vars).sort()).toEqual(['--accent', '--accent-border', '--accent-soft', '--content-font'])
+    expect(Object.keys(vars).sort()).toEqual(['--accent', '--accent-border', '--accent-soft', '--content-font', '--on-accent'])
     expect(vars['--accent']).toMatch(/^#/)
     expect(vars['--content-font']).toBeTruthy()
   })
