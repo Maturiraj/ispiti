@@ -58,7 +58,7 @@ export async function GET(request, { params } = {}) {
   const supabase = await createClient()
   const { data: auth } = await supabase.auth.getUser()
   const user = auth?.user
-  if (!user && new URL(request.url).searchParams.get('mode') !== 'practice' && ['eng','soc','mat','hrv'].includes(subject)) {
+  if (!user && new URL(request.url).searchParams.get('mode') === 'guest' && ['eng','soc','mat','hrv'].includes(subject)) {
     const { guestExam } = await import('@/lib/exam-secrets/guest')
     return guestExam(request, subject, examKey)
   }

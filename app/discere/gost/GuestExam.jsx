@@ -52,10 +52,10 @@ export default function GuestExam({subject,examKey,figures,login}) {
     setBusy(true)
     setError('')
     try {
-      const url = '/api/sim/'+subject+(submit ? '/grade' : '/exam/'+examKey)
+      const url = '/api/sim/'+subject+(submit ? '/grade' : '/exam/'+examKey+'?mode=guest')
       const response = await fetch(url, submit ? {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({examKey,answers,examMode:true,attemptId:crypto.randomUUID()}),
+        body:JSON.stringify({examKey,answers,examMode:true,guest:true,attemptId:crypto.randomUUID()}),
       } : {cache:'no-store'})
       const body = await response.json()
       if (!response.ok) throw new Error(body.error)

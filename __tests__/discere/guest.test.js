@@ -28,9 +28,9 @@ it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spr
   const key = latestSummer(rows)
   expect(key).toBeTruthy()
   const headers = {'x-real-ip':subject}
-  const get = examKey=>GET(new Request('https://localhost',{headers}),{params:{subject,examKey}})
+  const get = examKey=>GET(new Request('https://localhost/?mode=guest',{headers}),{params:{subject,examKey}})
   const post = examKey=>POST(new Request('https://localhost',{headers,method:'POST',
-    body:JSON.stringify({examKey,answers:{},examMode:true,attemptId:'guest-test'})}),{params:{subject}})
+    body:JSON.stringify({examKey,answers:{},examMode:true,guest:true,attemptId:'guest-test'})}),{params:{subject}})
   const response = await get(key)
   expect(response.status).toBe(200)
   const exam = await response.json()
@@ -63,7 +63,7 @@ it('gostov rezultat ne mijenja percentil, ni nakon prijave', async () => {
   const before = await percentile('u5')
   expect(before).toEqual({n:10,percentile:50})
   const res = await POST(new Request('https://localhost',{method:'POST',headers:{'x-real-ip':'percentil'},
-    body:JSON.stringify({examKey:key,answers:{},examMode:true,attemptId:'guest-percentil'})}),{params:{subject:'soc'}})
+    body:JSON.stringify({examKey:key,answers:{},examMode:true,guest:true,attemptId:'guest-percentil'})}),{params:{subject:'soc'}})
   expect(res.status).toBe(200)
   expect((await res.json()).grade).toBe(1)
   expect(db.inserts).toHaveLength(0)
@@ -75,11 +75,23 @@ it('gost dobiva službeni odgovor i za zadatke koji ne ulaze u ocjenu', async ()
   const subject = 'soc'
   const key = latestSummer(await catalog(subject))
   const res = await POST(new Request('https://localhost',{method:'POST',headers:{'x-real-ip':'rucno-'+subject},
-    body:JSON.stringify({examKey:key,answers:{},examMode:true,attemptId:'guest-rucno'})}),{params:{subject}})
+    body:JSON.stringify({examKey:key,answers:{},examMode:true,guest:true,attemptId:'guest-rucno'})}),{params:{subject}})
   const {scores,officialAnswers} = await res.json()
   const manual = Object.keys(scores).filter(id=>scores[id]===null)
   expect(manual.length).toBeGreaterThan(0)
   expect(manual.some(id=>officialAnswers[id])).toBe(true)
+})
+
+it('istekla sesija nije gost: odgovor je 401, bez ocjene i rješenja', async () => {
+  const key = latestSummer(await catalog('soc'))
+  const params = {subject:'soc',examKey:key}
+  for (const query of ['','?mode=exam','?mode=practice']) {
+    expect((await GET(new Request('https://localhost/'+query),{params})).status).toBe(401)
+  }
+  const res = await POST(new Request('https://localhost',{method:'POST',
+    body:JSON.stringify({examKey:key,answers:{},examMode:true,attemptId:'istekla-sesija'})}),{params})
+  expect(res.status).toBe(401)
+  expect(await res.json()).not.toHaveProperty('officialAnswers')
 })
 
 it('ocjena gosta slijedi pragove pojedinog predmeta', async () => {
