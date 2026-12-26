@@ -73,7 +73,7 @@ export function fingerprints(items) {
 }
 
 /** Traži mnogo otisaka u jednom prolazu: prvih KEY_LENGTH znakova vodi na kandidate. */
-function finder(set) {
+export function finder(set) {
   const byPrefix = new Map()
   for (const text of set) {
     const prefix = text.slice(0, KEY_LENGTH)

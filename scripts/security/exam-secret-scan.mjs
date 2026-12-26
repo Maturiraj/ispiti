@@ -147,6 +147,22 @@ const NON_RUNTIME_TOP_DIRS = new Set(['scripts', '__tests__', 'docs', 'supabase'
 const GRAPH_EXTENSIONS = Object.freeze(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.json'])
 const SCAN_EXTENSIONS = Object.freeze(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.json', '.html'])
 
+/**
+ * Mape autorskih kvizova u skriptama: rješenje je dio skripte, pa ne ulaze u
+ * ratchet. Popis je izričit; nova mapa traži izmjenu ovdje i odobrenje. Da u njima
+ * nema službenih zadataka provjerava __tests__/ispiti/autorski-kvizovi.test.js.
+ */
+export const AUTHOR_QUIZ_DIRS = Object.freeze([
+  'app/skripte/data/bio/',
+  'app/skripte/data/eng/',
+  'app/skripte/data/hrv-components/',
+  'app/skripte/data/kem/',
+  'app/skripte/data/mat/',
+  'app/skripte/data/sociologija/',
+])
+
+const isAuthorQuizPath = (rel) => AUTHOR_QUIZ_DIRS.some((dir) => rel.startsWith(dir))
+
 /** Korijenske mape koje se skeniraju: sve osim izuzetih. Izračunato, ne popisano ručno. */
 export async function listScanRootDirs(root = REPO_ROOT) {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
@@ -492,7 +508,7 @@ export async function scanSecretKeys({ root = REPO_ROOT, rootDirs, keys } = {}) 
       extensions: SCAN_EXTENSIONS,
       onFile: async (absPath) => {
         const rel = toPosix(path.relative(root, absPath))
-        if (isSecretDataPath(rel)) return
+        if (isSecretDataPath(rel) || isAuthorQuizPath(rel)) return
         const source = await readFile(absPath, 'utf8').catch(() => '')
         const count = countSecretKeys(source, matchers)
         if (count === 0) return
