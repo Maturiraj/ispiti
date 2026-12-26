@@ -1,4 +1,5 @@
 import { officialAnswers } from '@/lib/exam-secrets/official'
+import { countUnanswered } from '@/lib/exam-secrets/complete'
 import { officialResult } from '@/lib/exam-secrets/official-result'
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
@@ -321,7 +322,22 @@ function manualOnlyPoints(result) {
   return out
 }
 
+/** Vježba prije prve predaje: samo ukupan rezultat, bez ijednog podatka po zadatku. */
+function totalsOnly(result) {
+  return {
+    pct: clampPct(result.pct),
+    grade: result.grade ?? null,
+    cor: Number(result.cor) || 0,
+    total: Number(result.total) || 0,
+    bodovi: result.bodovi ?? null,
+    xpGain: Number(result.xpGain) || 0,
+    awaitingSubmission: true,
+    ...(result.serverSaved === false && { serverSaved: false }),
+  }
+}
+
 function buildBody(result, paid) {
+  if (result.awaitingSubmission) return totalsOnly(result)
   const body = {
     pct: clampPct(result?.pct),
     grade: result?.grade ?? null,
@@ -336,7 +352,6 @@ function buildBody(result, paid) {
     body.xpGain = 0
   }
   if (result.serverSaved === false) body.serverSaved = false
-  if (result.awaitingSubmission) body.awaitingSubmission = true
   if (paid && result.details) body.details = result.details
   if (result.officialAnswers) body.officialAnswers = result.officialAnswers
   // Bodovi po pitanju (canonical: { earned, possible }). Predmet koji ih nema
@@ -633,15 +648,16 @@ export async function POST(request, { params } = {}) {
   if (official.error) return fail('Predaja nije potvrđena.', 503)
   const unlocked = !!official.data
 
-  /** Rezultat vježbe: bez rješenja i djelomičnih bodova dok ispit nije predan. */
+  // Prije prve predaje vježba ne govori ništa o pojedinom zadatku. Besplatna
+  // vježba obuhvaća samo prva tri zadatka, pa bi ih i ukupan rezultat otkrio.
+  const locked = !examMode && !unlocked
+  if (locked && (!paid || body.checkOnly === true)) {
+    return NextResponse.json({ awaitingSubmission: true }, { headers: HEADERS })
+  }
+
   function preparePractice(result, secrets, ids) {
-    if (unlocked) {
-      if (paid) attachReview(result, secrets, ids)
-      return result
-    }
-    delete result.review
-    if (isPlainObject(result.points)) result.points = manualOnlyPoints(result)
-    if (paid) result.awaitingSubmission = true
+    if (locked) result.awaitingSubmission = true
+    else if (paid) attachReview(result, secrets, ids)
     return result
   }
 
@@ -656,18 +672,6 @@ export async function POST(request, { params } = {}) {
     const available = paid ? publicQs : publicQs.slice(0, FREE_LIMIT)
     const preview = single ? available.filter(q => Object.hasOwn(answers, q.id)) : available
     if (single && preview.length !== 1) return fail('Predaj jedan odgovor.', 400)
-    // Dok rješenja nisu otvorena, uzastopne provjere istog zadatka otkrile bi ga.
-    if (!unlocked && !single) {
-      const budget = await consumeBudgetSlot(user.id, subject, examKey, false)
-      if (!budget.ok) {
-        return fail('Iskorišten je dnevni broj vježbanja za ovaj ispit. Pokušaj ponovno sutra.', 429,
-          { 'Retry-After': String(budget.retryAfterSec) })
-      }
-    }
-    if (!unlocked && single) {
-      const once = await checkRateLimit(user.id, `sim-check:${subject}:${examKey}:${preview[0].id}`, DAY_MS)
-      if (once.limited) return fail('Ovaj zadatak danas je već provjeren. Ponovno ga možeš provjeriti sutra ili nakon predaje ispita.', 429)
-    }
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Provjera nije dostupna.', 503)
     const result = await adapter.score(preview, secrets, answers)
@@ -700,6 +704,16 @@ export async function POST(request, { params } = {}) {
     if (examMode) return gradeAfterOfficial(prior.answers, secrets)
     const replay = preparePractice(await adapter.score(publicQs, secrets, prior.answers ?? {}), secrets)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
+  }
+
+  if (locked) {
+    const secrets = await loadSecretsOrFail()
+    if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
+    const { scores } = await adapter.score(publicQs, secrets, answers)
+    const missing = countUnanswered(publicQs, scores, answers)
+    if (missing) {
+      return fail(`Prije prve predaje ispita rezultat vježbe dostupan je tek kad odgovoriš na sve zadatke. Bez potpunog odgovora: ${missing}.`, 422)
+    }
   }
 
   // Razmak od 60 s ide PRIJE otiska pokušaja, i to je bitno.
@@ -762,6 +776,8 @@ export async function POST(request, { params } = {}) {
 
   // Potvrđeni zapis smije upisati samo poslužitelj, pa ide servisnim ključem.
   const row = { ...buildProgressRow(submission, exam, result, extras), source: 'ispit', verified: true }
+  // Učenik svoj zapis smije čitati, pa ni on ne nosi rezultat po temama.
+  if (locked) row.topic_breakdown = {}
   const insertError = await saveVerified(row, Object.keys(extras))
   if (insertError && insertError.code !== UNIQUE_VIOLATION) {
     console.error(`[sim/grade] ${subject}/${examKey}: rezultat nije upisan.`, insertError)

@@ -106,13 +106,13 @@ export async function GET(request, { params } = {}) {
   let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
   let keys = 'none'
   let awaitingSubmission = false
-  if (paid && mode === 'practice' && OFFICIAL_SUBJECTS.includes(subject)) {
+  if (mode === 'practice' && OFFICIAL_SUBJECTS.includes(subject)) {
     const allowed = asKeySet(adapter.allowedExamKeys(tier))
-    const permitted = allowed === null || allowed.has(examKey)
+    const permitted = paid && (allowed === null || allowed.has(examKey))
     // Rješenja u vježbi tek nakon prve predaje ovog ispita, na svim planovima.
-    const official = permitted ? await officialResult(supabase, user.id, subject, examKey) : null
-    if (official?.error) return fail('Vježbanje trenutno nije dostupno.', 503)
-    awaitingSubmission = permitted && !official.data
+    const official = await officialResult(supabase, user.id, subject, examKey)
+    if (official.error) return fail('Vježbanje trenutno nije dostupno.', 503)
+    awaitingSubmission = !official.data
     if (permitted && official.data) {
       const secrets = await adapter.loadSecrets(examKey)
       if (!secrets) return fail('Vježbanje trenutno nije dostupno.', 503)

@@ -38,7 +38,7 @@ export default async function Page({searchParams}) {
     <a href={subject ? '/discere/gost' : '/'}>← {subject ? 'Svi predmeti' : 'Naslovnica'}</a>
     <h1>{subject ? subjects[subject] : 'Isprobaj maturu'}</h1>
     {!subject ? <>
-      <p>Riješi najnoviji provjereni ljetni rok bez prijave. Rezultat i službene odgovore vidjet ćeš nakon predaje.</p>
+      <p>Riješi najnoviji provjereni ljetni rok bez prijave. Nakon predaje vidjet ćeš ocjenu i bodove.</p>
       {Object.entries(subjects).map(([id,name]) =>
         <a className={styles.row} key={id} href={'/discere/gost?predmet='+id}>{name} →</a>)}
     </> : <>

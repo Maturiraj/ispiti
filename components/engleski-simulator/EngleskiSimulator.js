@@ -347,16 +347,25 @@ function readExamDraft(draftKey) {
       deadline: Number.isFinite(parsed.deadline) ? parsed.deadline : null,
       blockIdx: Number.isInteger(parsed.blockIdx) && parsed.blockIdx > 0 ? parsed.blockIdx : 0,
       // Ista predaja nakon osvježavanja mora nositi isti otisak.
-      attemptId: typeof parsed.attemptId === 'string' ? parsed.attemptId : null,
+      attempt: typeof parsed.attempt?.id === 'string' ? parsed.attempt : null,
     }
   } catch { return null }
 }
 
-function rememberAttempt(draftKey, attemptId) {
+/**
+ * Otisak predaje za ove odgovore. Isti odgovori zadržavaju otisak i nakon
+ * osvježavanja ili nastavka; promijenjeni odgovori su nova predaja.
+ */
+function attemptFor(previous, answers) {
+  const key = JSON.stringify(answers || {})
+  return previous?.id && previous.answers === key ? previous : { id: newAttemptId(), answers: key }
+}
+
+function rememberAttempt(draftKey, attempt) {
   if (!draftKey) return
   try {
     const saved = JSON.parse(localStorage.getItem(draftKey) || 'null') || { at: Date.now() }
-    localStorage.setItem(draftKey, JSON.stringify({ ...saved, attemptId }))
+    localStorage.setItem(draftKey, JSON.stringify({ ...saved, attempt }))
   } catch {}
 }
 
@@ -386,6 +395,20 @@ const SNAPSHOT_DEBOUNCE_MS = 400
 // iz kojeg se podižu početni odgovori i pozicija; 'resumeSeconds' je preostalo
 // vrijeme tekuće ispitne cjeline, već izračunato u roditelju (endsAt − now) da se
 // Date.now() ne zove tijekom rendera.
+/** Vježba prije prve predaje: ukupan rezultat bez podataka po zadatku. */
+function PracticeTotals({ totals, onExit }) {
+  return (
+    <div style={{ maxWidth: 560, margin: '0 auto', padding: '40px 20px', textAlign: 'center' }} role="status">
+      <h2 style={{ fontSize: 20, marginBottom: 10 }}>Vježba je završena</h2>
+      {Number.isFinite(totals.pct) && <p style={{ fontSize: 18, fontWeight: 700 }}>{totals.pct} % · Ocjena {totals.grade} · Točno {totals.cor} od {totals.total}</p>}
+      <p style={{ color: 'var(--muted)', margin: '12px 0 20px' }}>
+        {Number.isFinite(totals.pct) ? 'Rješenja i rezultat po zadacima otvaraju' : 'Rezultat i rješenja vježbe otvaraju'} se nakon prve predaje ovog ispita.
+      </p>
+      <button className="btn btn-g" onClick={onExit}>← Natrag</button>
+    </div>
+  )
+}
+
 /** Na koliko se zadataka ocjena odnosi, kad dio ispita traži ručnu provjeru. */
 function GradedNote({ scores }) {
   const all = Object.values(scores)
@@ -421,7 +444,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   ))
   // Predaja na poslužiteljsko ocjenjivanje: 'submitting' drži gumb zauzetim,
   // 'submitError' zadržava odgovore i nudi ponovni pokušaj (nakon isteka timera
-  // druge šanse nema), a 'attemptIdRef' čini ponovni pokušaj idempotentnim —
+  // druge šanse nema), a 'attemptRef' čini ponovni pokušaj idempotentnim —
   // isti id ne troši budžet od 5 ocijenjenih predaja po ispitu u 24 h.
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState(null)
@@ -433,7 +456,9 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // prikaz o tome ne ovisi (gumb i poruka čitaju samo 'retryIn'), a okidanje se
   // događa u callbacku odbrojavanja — ne u tijelu efekta.
   const autoRetryRef = useRef(false)
-  const attemptIdRef = useRef(draft?.attemptId ?? null)
+  // Čita se i pri nastavku sa snapshotom, koji otisak ne nosi.
+  const [savedAttempt] = useState(() => readExamDraft(draftKey)?.attempt ?? null)
+  const attemptRef = useRef(savedAttempt)
   const finishRef = useRef(null)
 
   // Simulacija ide blok po blok prema NCVVO strukturi razine (viša 70/75/35,
@@ -443,6 +468,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // gumba kojeg nema, a preview bi tvrdio "0 od 3 točno" i kad su sva tri točna.
   // Povratna informacija s poslužitelja u vježbi bez ključeva: qid → tekst.
   const [feedback, setFeedback] = useState({})
+  // Ukupan rezultat vježbe prije prve predaje ispita.
+  const [totals, setTotals] = useState(null)
   const hasKeys = useMemo(() => qs.some(x => x && x.sol), [qs])
   // `hasKeys` je dovoljan za "Provjeri"/AnswerHelper: free vježbanje dobiva ključ
   // za prvih FREE_LIMIT pitanja, a dalje od njih paywall ionako ne pušta.
@@ -568,7 +595,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (!draftKey) return
     if (!Object.keys(answers).length && !Object.keys(qTimes).length && !deadline) return
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx, attemptId: attemptIdRef.current }))
+      localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), answers, qTimes, deadline, blockIdx: bIdx, attempt: attemptRef.current }))
     } catch {}
   }, [draftKey, answers, qTimes, deadline, bIdx])
 
@@ -602,6 +629,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
       </div>
     )
   }
+
+  if (totals) return <PracticeTotals totals={totals} onExit={onExit} />
 
   const q = qs[curIdx]
   const bkKey = `${exam.key}_${q.id}`
@@ -659,8 +688,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
         const id = q.id
       const ok = result.scores[id]
       const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
-        result.officialAnswers?.[id], result.details?.[id]?.exp,
-        result.awaitingSubmission && 'Rješenje se otvara nakon prve predaje ovog ispita.'].filter(v => typeof v === 'string').join(' · ')
+        result.officialAnswers?.[id], result.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
       setFeedback(prev => ({ ...prev, [id]: text }))
       } catch (error) { showToast(gradeErrorMessage(error)) }
       return
@@ -706,7 +734,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   /** Rezultat slaže zajednički modul — isti zapis daje i automatska predaja
    * istekle sesije u roditelju (lib/engleski-simulator/examResult.js). */
   function buildResult(server) {
-    return buildExamResult(exam, answers, qTimes, examMode, server, attemptIdRef.current)
+    return buildExamResult(exam, answers, qTimes, examMode, server, attemptRef.current?.id ?? null)
   }
 
   // Predaja je kraj sesije — snapshot i nacrt više nemaju što nastaviti. Briše
@@ -727,8 +755,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     if (submitting) return
     if (!gradedOnServer) { endSession(); onDone(buildResult(null)); return }
 
-    if (!attemptIdRef.current) attemptIdRef.current = newAttemptId()
-    rememberAttempt(draftKey, attemptIdRef.current)
+    attemptRef.current = attemptFor(attemptRef.current, answers)
+    rememberAttempt(draftKey, attemptRef.current)
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -737,12 +765,13 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
         answers,
         qTimes,
         examMode,
-        attemptId: attemptIdRef.current,
+        attemptId: attemptRef.current.id,
       })
       setSubmitting(false)
       setRetryIn(0)
       autoRetryRef.current = false
       endSession()
+      if (server.awaitingSubmission) { setTotals(server); return }
       onDone(buildResult(server))
     } catch (err) {
       setSubmitting(false)
@@ -833,6 +862,9 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
           })}
         </div>
       )}
+      {!examMode && exam.awaitingSubmission && (
+        <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 12 }}>Rješenja i provjera po zadatku otvaraju se nakon prve predaje ovog ispita.</p>
+      )}
       <SimulatorPreviewGate
         userAccess={userAccess}
         currentQuestionIndex={curIdx}
@@ -887,7 +919,7 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
               {/* Bez ključa "Provjeri" ne može ništa pokazati; za zaključano
                   pitanje ostaje jer vodi na paywall, a to je njegov jedini posao. */}
-              {!examMode && !rev[q.id] && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
+              {!examMode && !rev[q.id] && (isLocked || !exam.awaitingSubmission) && <button className="btn btn-g" onClick={isLocked ? openPaywall : checkAnswer}>Provjeri</button>}
               <button className="btn btn-g" disabled={pos <= 0} onClick={() => goToPos(pos - 1)}>← Prethodno</button>
               <button className="btn btn-g" disabled={pos < 0 || pos >= visIdx.length - 1} onClick={() => goToPos(pos + 1)}>Sljedeće →</button>
               <button className="btn btn-gold" style={{ marginLeft: 'auto' }} disabled={submitting} onClick={() => {
@@ -1297,8 +1329,9 @@ function ExamSession({ user, isPro, isPaid }) {
     if (autoSubmitRef.current) return
     autoSubmitRef.current = true
     const draftKey = examDraftKey(ex.key, true)
-    const id = attemptId || readExamDraft(draftKey)?.attemptId || newAttemptId()
-    rememberAttempt(draftKey, id)
+    const attempt = attemptFor(readExamDraft(draftKey)?.attempt, snap.answers)
+    const id = attemptId || attempt.id
+    if (!attemptId) rememberAttempt(draftKey, attempt)
     try {
       const server = await submitGrade({
         examKey: ex.key,

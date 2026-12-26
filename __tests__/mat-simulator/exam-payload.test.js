@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { examLoaders } from '@/content/simulator/mat/exam-loaders'
 import summary from '@/content/simulator/mat/summary.json'
 import { stripQuestions } from '@/lib/exam-secrets'
-import { matAdapter } from '@/lib/exam-secrets/subjects/mat'
+import { matAdapter, SOLUTION_FIGURES, UNRENDERABLE_FIGURES } from '@/lib/exam-secrets/subjects/mat'
 import { isAnswerCorrect } from '@/lib/mat-grading'
 
 /**
@@ -75,11 +75,14 @@ describe('matematika — javni payload i tajni dio', () => {
       const { svgFn, ...sol } = q.sol
       const { svg, ...sent } = secrets[id].sol
       expect(json(sent), id).toEqual(json(sol))
-      expect(svg, id).toBe(svgFn && renderToStaticMarkup(createElement(svgFn)))
-
-      const figure = original.qImages[`${key}__${id.replace(/,/g, '.')}`]
-      expect(publicQs[i].figure, id).toBe(q.img && figure ? renderToStaticMarkup(figure()) : undefined)
-      if (svg) expect(publicQs[i].figure === svg, `slika rješenja u zadatku ${id}`).toBe(false)
+      const name = `${key}__${id.replace(/,/g, '.')}`
+      const figure = original.qImages[name]
+      const drawn = q.img && figure && !UNRENDERABLE_FIGURES.has(name) ? renderToStaticMarkup(figure()) : undefined
+      const moved = SOLUTION_FIGURES.has(name)
+      expect(publicQs[i].figure, id).toBe(moved ? undefined : drawn)
+      expect(svg, id).toBe(svgFn ? renderToStaticMarkup(createElement(svgFn)) : moved ? drawn : undefined)
+      // Zadatak "nacrtaj graf" ne smije kao vlastitu sliku dobiti sliku rješenja.
+      if (q.type === 'proof' && drawn) expect(publicQs[i].figure, id).not.toBe(svg)
       for (const field of ['sol', 'steps', 'why', 'exp', 'warn', 'graphRef', 'ex', 'intermediates']) {
         expect(publicQs[i], id).not.toHaveProperty(field)
       }
