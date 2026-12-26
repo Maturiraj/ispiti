@@ -246,6 +246,22 @@ describe('POST /api/sim/soc/grade', () => {
     expect(Object.keys(row.topic_breakdown).length).toBeGreaterThan(0)
   })
 
+  it('Standard provjerava samo predano pitanje bez službenog pokušaja', async () => {
+    mocks.getUserTier.mockResolvedValue('starter')
+    const db = makeSupabase()
+    mocks.createClient.mockResolvedValue(db.client)
+    const { POST } = await loadRoutes()
+    const [id, value] = Object.entries(perfectAnswers())[0]
+    const res = await POST(...postRequest({
+      examKey: PAID_EXAM, answers: { [id]: value }, examMode: false, checkOnly: true, attemptId: 'soc-practice-001',
+    }))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(Object.keys(body.details)).toEqual([id])
+    expect(Object.keys(body.scores)).toEqual([id])
+    expect(db.inserts).toHaveLength(0)
+  })
+
   it('plaćeni tier uz scores dobiva i topicBreakdown', async () => {
     mocks.getUserTier.mockResolvedValue('pro')
     const { POST } = await loadRoutes()

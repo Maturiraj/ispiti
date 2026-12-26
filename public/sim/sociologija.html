@@ -906,6 +906,7 @@ function socSubmitToParent(payload){
     answers:payload.answers||{},
     qTimes:payload.qTimes||{},
     examMode:!!payload.examMode,
+    checkOnly:payload.checkOnly===true,
     attemptId:attemptId,
     durationSec:Number.isInteger(payload.durationSec)?payload.durationSec:undefined
   });
