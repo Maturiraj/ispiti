@@ -206,7 +206,7 @@ describe('vježba prije prve predaje', () => {
   };
 
   it('nema provjere po zadatku, a na kraju daje samo zbroj, bez povijesti i XP-a', async () => {
-    respond = () => reply(200, { pct: 80, grade: 4, cor: 4, total: 5, bodovi: 64, xpGain: 0, awaitingSubmission: true });
+    respond = () => reply(200, { pct: 80, grade: 4, cor: 4, total: 5, bodovi: 64, awaitingSubmission: true });
     const onDone = await practise();
     expect(screen.getByText('Ocjena 4 · 80 % · 4 od 5 točno')).toBeTruthy();
     expect(screen.queryByText('ocjena testa')).toBeNull();

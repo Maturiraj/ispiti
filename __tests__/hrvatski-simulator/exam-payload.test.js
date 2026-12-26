@@ -143,7 +143,7 @@ describe('vježba prije prve predaje', () => {
     const { [questionIds[0]]: _missing, ...partial } = correct
     expect((await practise(partial)).status).toBe(422)
     expect(await (await practise(correct)).json())
-      .toEqual({ pct: 100, grade: 5, cor: 62, total: 62, bodovi: 62, xpGain: 144, awaitingSubmission: true })
+      .toEqual({ pct: 100, grade: 5, cor: 62, total: 62, bodovi: 62, awaitingSubmission: true })
   })
 })
 
