@@ -42,3 +42,9 @@ it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spr
     expect((await post(other.key)).status).toBe(401)
   }
 })
+
+it('ocjena gosta slijedi pragove pojedinog predmeta', async () => {
+  const { legacyGrade } = await import('@/lib/exam-secrets/guest')
+  expect([49,50,60,75,89,90].map(p => legacyGrade('hrv',p))).toEqual([1,2,3,4,4,5])
+  expect([39,40,55,70,84,85].map(p => legacyGrade('mat',p))).toEqual([1,2,3,4,4,5])
+})
