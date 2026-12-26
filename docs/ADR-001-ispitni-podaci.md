@@ -265,6 +265,16 @@ Ključ u toj datoteci nikad nije zatečeno stanje nego kvar generatora (grupa A6
 Implementacija: `scanPublicExamPayloads` u `scripts/security/exam-secret-scan.mjs`; CLI i
 `runScan` pada na svaki pogodak.
 
+### 6a. Autorski kvizovi u skriptama
+
+Kviz u skripti namjerno nosi rješenje i ide u preglednik, pa ga ratchet ne broji. Izuzete su
+samo mape popisane u `AUTHOR_QUIZ_DIRS` (`scripts/security/exam-secret-scan.mjs`); nova mapa
+traži izmjenu popisa i odobrenje. Novo poglavlje u popisanoj mapi ne mijenja baseline.
+
+Zauzvrat `__tests__/ispiti/autorski-kvizovi.test.js` uspoređuje svaku datoteku u tim mapama sa
+službenim ispitima svih predmeta i pada na zadatak ili razradu koji im odgovaraju. Ispis navodi
+samo datoteku i predmet. Kratko pitanje smatra se službenim tek uz iste ponuđene odgovore.
+
 ### 7. Regeneracijski lanci
 
 Ako predmet ima regeneracijski lanac (`colocate-svg.mjs`, `build-engine.mjs`, sociološki
