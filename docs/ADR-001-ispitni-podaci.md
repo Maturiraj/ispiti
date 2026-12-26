@@ -242,6 +242,17 @@ odmjeren prema tom užem ugovoru. Zato ruta free korisniku vraća `points` samo 
 kojima je `scores[qid] === null`. Plaćeni tier dobiva sve: iste ključeve ionako ima u
 pregledniku.
 
+### 5b. Predmeti na zajedničkom kosturu (2026-12-26)
+
+Svi predmeti s `runtime: 'canonical'` koriste put koji je prva imala biologija:
+
+- ispit ni na jednom paketu i ni u jednom načinu ne nosi ključ;
+- predaju ocjenjuje i sprema poslužitelj, uz potvrđenu reviziju sadržaja;
+- nakon spremljene predaje plaćeni paket dobiva `review.official`: službeni odgovor i objašnjenje po
+  zadatku, kroz zatvoren popis polja. Biologija ga do objave ne dobiva;
+- tajni dio uvezenih predmeta je u privatnom repozitoriju, a čita se iz mape `ISPITNA_BAZA_TAJNO`.
+  Bez njega se ispit ne otvara. Postupak je u [UVOZ-ISPITA.md](../scripts/qa/UVOZ-ISPITA.md).
+
 ### 6. Baseline uz svaki novi predmet
 
 Uz svaki novi predmet/ispit ide unos u `scripts/security/exam-secret-baseline.json` s

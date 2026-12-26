@@ -44,8 +44,8 @@ import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
 import { checkRateLimit, consumeRateLimitSlots } from '@/lib/rate-limit'
 import { getAdapter } from '@/lib/exam-secrets/registry'
 import { collectQuestionIds, stripQuestions } from '@/lib/exam-secrets'
-import { canonicalManualReview } from '@/lib/exam-secrets/free-policy'
-import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
+import { canonicalManualReview, canonicalOfficialReview } from '@/lib/exam-secrets/free-policy'
+import { canAccessCanonicalExam, isCanonicalExamAvailable, isCanonicalSubject, loadExamVersion } from '@/lib/discere/content-loader'
 import {
   DAY_MS,
   GRADE_DAILY_BUDGET,
@@ -63,6 +63,8 @@ const ATTEMPT_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/
 /** Gornje granice ulaza — sve što ih probije je napad, ne pokušaj. */
 const MAX_ANSWER_ENTRIES = 500
 const MAX_ANSWER_STRING = 2000
+/** Esej od 400 i više riječi; vrijedi samo za tekst koji je izravan odgovor na zadatak. */
+const MAX_ESSAY_STRING = 12000
 const MAX_NESTED_ENTRIES = 64
 const MAX_DURATION_SEC = 24 * 60 * 60
 const MAX_QTIME_SEC = 24 * 60 * 60
@@ -128,8 +130,8 @@ function isPlainObject(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-function isSafeText(value) {
-  return typeof value === 'string' && value.length <= MAX_ANSWER_STRING && !value.includes('\u0000')
+function isSafeText(value, max = MAX_ANSWER_STRING) {
+  return typeof value === 'string' && value.length <= max && !value.includes('\u0000')
 }
 
 function isSafeScalar(value) {
@@ -140,6 +142,7 @@ function isSafeScalar(value) {
 
 /** Odgovor je skalar, ili plitka struktura skalara (npr. mapa parova kod 'mat'). */
 function isSafeAnswer(value, depth = 0) {
+  if (depth === 0 && isSafeText(value, MAX_ESSAY_STRING)) return true
   if (isSafeScalar(value)) return true
   if (depth >= 2) return false
   if (Array.isArray(value)) {
@@ -455,7 +458,7 @@ async function insertBiologyProgress(db, row, extraColumns) {
   return fallback.error
 }
 
-function buildBiologyBody(result, paid, version, attemptId, secrets) {
+function buildBiologyBody(result, paid, version, attemptId, secrets, subject) {
   const body = buildBody(result, paid)
   const manual = Object.fromEntries(Object.entries(body.review?.manual ?? {})
     .map(([id, fields]) => [id, canonicalManualReview(fields, secrets[id])]))
@@ -466,7 +469,9 @@ function buildBiologyBody(result, paid, version, attemptId, secrets) {
     ...version,
     attemptId,
     serverSaved: true,
-    review: { manual },
+    // Ključ i objašnjenje idu plaćenom paketu, i to tek uz spremljenu predaju.
+    // Biologija je još u provjeri pa ih ne dobiva nitko.
+    review: { manual, ...(paid && subject !== 'bio' ? { official: canonicalOfficialReview(result.scores, secrets) } : {}) },
     summary: {
       earnedPoints: earned_points,
       maxPoints: max_points,
@@ -484,7 +489,7 @@ async function gradeBiology({ db, submission, version, exam, adapter, publicQs, 
     .digest('hex').slice(0, 20)
   if (!attemptId.endsWith(`-${revisionSuffix}`)) return biologyAttemptConflict()
 
-  const cacheKey = `bio-admission|${userId}|${attemptId}`
+  const cacheKey = `canonical-admission|${userId}|${attemptId}`
   const fingerprint = createHash('sha256').update(stableStringify({
     subject, examKey, examMode, ...version, answers, qTimes, durationSec,
   })).digest('hex')
@@ -505,8 +510,8 @@ async function gradeBiology({ db, submission, version, exam, adapter, publicQs, 
       if (limit.limited) {
         return fail(`Pokušaj ponovno za ${limit.retryAfterSec} s.`, 429, { 'Retry-After': String(limit.retryAfterSec) })
       }
-      // QA biology does not distribute keys to any tier, so protection
-      // against repeated probing applies to every new biology attempt.
+      // Canonical exams do not distribute keys before submission to any tier,
+      // so protection against repeated probing applies to every new attempt.
       const budget = await consumeBudgetSlot(userId, subject, examKey, examMode)
       if (!budget.ok) {
         return fail('Iskorišten je dnevni budžet za ovaj ispit. Pokušaj ponovno nakon isteka ograničenja.', 429,
@@ -532,7 +537,7 @@ async function gradeBiology({ db, submission, version, exam, adapter, publicQs, 
       }
     }
     if (saved && !matchesBiologyProgress(saved, row, submission)) return biologyAttemptConflict()
-    return NextResponse.json(buildBiologyBody(result, paid, version, attemptId, secrets), { headers: HEADERS })
+    return NextResponse.json(buildBiologyBody(result, paid, version, attemptId, secrets, subject), { headers: HEADERS })
   } catch {
     return biologySaveFailed()
   }
@@ -566,8 +571,9 @@ export async function POST(request, { params } = {}) {
   const { data: auth } = await supabase.auth.getUser()
   const user = auth?.user
   if (!user) return fail('Prijava je obavezna.', 401)
-  const biology = subject === 'bio'
-  if (biology && !isBiologyExamAvailable()) return fail('Predmet nije dostupan.', 404)
+  // Zajednički kostur (biologija je bila prva) ima potvrđenu reviziju i spremljen rezultat.
+  const biology = isCanonicalSubject(subject)
+  if (biology && !isCanonicalExamAvailable(subject)) return fail('Predmet nije dostupan.', 404)
 
   const adapter = getAdapter(subject)
   if (!adapter) return fail('Predmet nije dostupan.', 404)
@@ -579,11 +585,11 @@ export async function POST(request, { params } = {}) {
   const paid = isPaidTier(tier)
   let version = null
   if (biology) {
-    if (!canAccessBiologyExam(paid)) return fail('Ovaj ispit nije dostupan za tvoj paket.', 403)
+    if (!canAccessCanonicalExam(subject, paid)) return fail('Ovaj ispit nije dostupan za tvoj paket.', 403)
     if (typeof body.revision !== 'string' || typeof body.contentVersion !== 'string') {
       return fail('Za predaju ispita potrebna je revizija sadržaja.', 400)
     }
-    version = await loadExamVersion(subject, examKey)
+    version = await loadExamVersion(subject, examKey, exam)
     if (!version || (exam.meta?.version && exam.meta.version !== version.contentVersion)) {
       return fail('Revizija ispita trenutno nije dostupna.', 503)
     }

@@ -1,5 +1,7 @@
 'use client'
 import React from 'react'
+import RichText from '../RichText'
+import { plainText } from '@/lib/discere/rich-text'
 
 export default function OrderingQuestion({ question, value, onChange, disabled = false }) {
   const sourceOrder = (question.items || []).map((item) => item.id)
@@ -22,10 +24,10 @@ export default function OrderingQuestion({ question, value, onChange, disabled =
         return (
           <li key={id} style={{display:'grid', gridTemplateColumns:'32px 1fr auto', gap:10, alignItems:'center', padding:'10px 12px', border:'1px solid var(--bdr)', borderRadius:10}}>
             <strong>{index + 1}.</strong>
-            <span>{item.text}</span>
+            <span><RichText text={item.text} /></span>
             <span style={{display:'flex', gap:6}}>
-              <button type="button" onClick={() => move(index, -1)} disabled={disabled || index === 0} aria-label={`Pomakni ${item.text} gore`}>↑</button>
-              <button type="button" onClick={() => move(index, 1)} disabled={disabled || index === order.length - 1} aria-label={`Pomakni ${item.text} dolje`}>↓</button>
+              <button type="button" onClick={() => move(index, -1)} style={{minWidth:44, minHeight:44}} disabled={disabled || index === 0} aria-label={`Pomakni ${plainText(item.text)} gore`}>↑</button>
+              <button type="button" onClick={() => move(index, 1)} style={{minWidth:44, minHeight:44}} disabled={disabled || index === order.length - 1} aria-label={`Pomakni ${plainText(item.text)} dolje`}>↓</button>
             </span>
           </li>
         )

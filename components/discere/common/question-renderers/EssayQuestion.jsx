@@ -8,6 +8,7 @@ export default function EssayQuestion({ question, value, onChange, disabled = fa
   return <>
     {question?.guidance?.length > 0 && <ul style={{fontSize:15,lineHeight:1.7,paddingLeft:22}}>{question.guidance.map(item=><li key={item}>{item}</li>)}</ul>}
     {question?.stimulus?.reading && <ReadingWorkbench reading={question.stimulus.reading} notebook={notebook} onChange={onNotebookChange} disabled={disabled} scope={notebookScope} onInsert={draft=>onChange((value ? value+'\n\n' : '')+draft)} />}
+    {question?.responseMode === 'drawing' && <p style={{fontSize:14,lineHeight:1.6,color:'var(--muted)'}}>Crtež izradi na papiru. Ovdje po želji opiši što si nacrtao/la, pa ga nakon predaje usporedi s kriterijima.</p>}
     <label style={{display:'grid', gap:6}}>
       <span className="sr-only">Odgovor</span>
       <textarea

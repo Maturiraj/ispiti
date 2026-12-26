@@ -18,7 +18,7 @@ import { isDevBypass as matchesDevBypass } from '@/lib/auth/devBypass'
  * rute koje još nemaju in-app gating; te ga rute moraju slati eksplicitno.
  */
 export default function PlanGate({ children, allowFree = true }) {
-  const { user, isPaid, loading } = useAuth()
+  const { user, isPaid, loading, planResolved } = useAuth()
   const router = useRouter()
   const pathname = usePathname()
 
@@ -32,10 +32,11 @@ export default function PlanGate({ children, allowFree = true }) {
       router.replace('/prijava?redirect=' + encodeURIComponent(pathname || '/discere'))
       return
     }
-    if (!allowFree && !isPaid) {
+    // `loading` govori samo o prijavi. Dok se plan čita, plaćeni korisnik izgleda kao free.
+    if (!allowFree && planResolved && !isPaid) {
       router.replace('/pro?from=discere')
     }
-  }, [user, isPaid, loading, router, isDevBypass, allowFree, pathname])
+  }, [user, isPaid, loading, router, isDevBypass, allowFree, planResolved, pathname])
 
   if (loading && !isDevBypass) {
     return (

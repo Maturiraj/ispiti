@@ -9,6 +9,8 @@ import EssayQuestion from './question-renderers/EssayQuestion'
 import GroupQuestion from './question-renderers/GroupQuestion'
 import MediaQuestion from './question-renderers/MediaQuestion'
 import QuestionTable from './QuestionTable'
+import RichText from './RichText'
+import Stimulus, { Figure } from './Stimulus'
 
 const GROUP_TYPES = new Set(['passage_group', 'audio_group', 'media_response'])
 
@@ -18,7 +20,7 @@ function LeafAssets({ assets = [] }) {
     <div style={{display:'grid', gap:10, marginBottom:16}}>
       {assets.map((asset, index) => {
         if (asset.type === 'image') {
-          return <img key={`${asset.src}-${index}`} src={asset.src} alt={asset.alt || ''} style={{maxWidth:'100%', height:'auto', borderRadius:10}} />
+          return <Figure key={`${asset.src}-${index}`} asset={asset} />
         }
         if (asset.type === 'audio') {
           return <audio key={`${asset.src}-${index}`} controls src={asset.src} style={{width:'100%'}} />
@@ -62,13 +64,14 @@ export default function QuestionRenderer({ question, value, onChange, disabled =
 
   return (
     <div data-question-id={question.id} lang={question.language}>
+      {!GROUP_TYPES.has(question.type) && <Stimulus stimulus={question.stimulus} />}
       <div style={{display:'flex', alignItems:'baseline', justifyContent:'space-between', gap:12, marginBottom:12}}>
-        <h2 style={{fontSize:18, lineHeight:1.45, margin:0, whiteSpace:'pre-wrap'}}>{question.prompt}</h2>
+        <h2 style={{fontSize:18, lineHeight:1.5, fontWeight:question.stimulus?.afterText ? 400 : 700, margin:0, whiteSpace:'pre-wrap'}}><RichText text={question.prompt} /></h2>
         {Number.isFinite(question.points) && <span style={{fontSize:12, color:'var(--muted)', whiteSpace:'nowrap'}}>{question.points} b.</span>}
       </div>
       {question.stimulus?.table !== undefined && <QuestionTable table={question.stimulus.table} />}
       {!GROUP_TYPES.has(question.type) && <LeafAssets assets={question.assets} />}
-      {typeof question.stimulus?.afterText === 'string' && <p style={{ fontSize: 18, fontWeight: 600, lineHeight: 1.6, margin: '16px 0' }}>{question.stimulus.afterText}</p>}
+      {typeof question.stimulus?.afterText === 'string' && <p style={{ fontSize: 18, fontWeight: 600, lineHeight: 1.6, margin: '16px 0' }}><RichText text={question.stimulus.afterText} /></p>}
       {body}
     </div>
   )

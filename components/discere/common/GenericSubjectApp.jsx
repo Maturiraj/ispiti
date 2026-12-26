@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react'
 import ExamShell from './ExamShell'
 import SubjectExamHub from './SubjectExamHub'
-import SubjectShell from './SubjectShell'
 import { loadExam, loadSubjectIndex } from '@/lib/discere/content-loader'
 import { saveCanonicalSimResult } from '@/lib/discere/progress'
 import { canonicalGradeResult, gradeErrorMessage, newVersionedAttemptId, submitGrade } from '@/lib/discere/grade-client'
@@ -11,8 +10,16 @@ import { advancePlayback, emptyPlayback, listeningQuestions } from '@/lib/learni
 import {
   buildSnapshot, clearActiveSessionFor, readActiveSession, remainingSeconds, writeActiveSession,
 } from '@/lib/discere/session-store'
+import { blockRange, currentBlock, nextBlock, startBlocks } from '@/lib/discere/exam-blocks'
+import { useDiscereTheme } from '@/lib/discere/theme'
 import { useAuth } from '@/lib/hooks/useAuth'
 import { buildUserAccess, canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers'
+
+// Ispit nosi istu temu i predmetnu boju kao popis ispita.
+function ExamTheme({ subject, children }) {
+  const { rootAttrs, styleVars } = useDiscereTheme(subject.id)
+  return <div className="dsc-root" {...rootAttrs} style={styleVars}>{children}</div>
+}
 
 function ServerExam({ exam, ownerId, initialDraft, onExit }) {
   const draftRef = useRef(initialDraft)
@@ -25,7 +32,10 @@ function ServerExam({ exam, ownerId, initialDraft, onExit }) {
   const [now, setNow] = useState(Date.now)
   const [retryAt, setRetryAt] = useState(0)
   const subjectId = exam.meta.subject
-  const remaining = remainingSeconds(draft, now)
+  const blocks = exam.meta.blocks
+  const blockState = blocks?.length ? currentBlock(blocks, draft.block, now) : null
+  const block = blockState && { ...blocks[blockState.index], ...blockRange(exam.questions, blocks[blockState.index]), index: blockState.index, count: blocks.length }
+  const remaining = remainingSeconds(blockState ?? draft, now)
   const locked = draft.submittedDurationSec != null || remaining === 0
   const retryIn = Math.max(0, Math.ceil((retryAt - now) / 1000))
 
@@ -42,6 +52,18 @@ function ServerExam({ exam, ownerId, initialDraft, onExit }) {
     const tick = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(tick)
   }, [subjectId, ownerId])
+
+  // Istekao dio se zatvara sam, a odgovori iz njega ostaju spremljeni.
+  const blockIndex = blockState?.index
+  useEffect(() => {
+    if (blockIndex === undefined || blockIndex === draftRef.current.block?.index) return
+    openBlock(currentBlock(blocks, draftRef.current.block, Date.now()))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockIndex])
+
+  function openBlock(state) {
+    updateDraft({ block: state, index: blockRange(exam.questions, blocks[state.index]).first })
+  }
 
   async function submit() {
     if (submitting.current || Date.now() < retryAt) return
@@ -73,12 +95,14 @@ function ServerExam({ exam, ownerId, initialDraft, onExit }) {
     }
   }
 
-  const index = Math.max(0, Math.min(exam.questions.length - 1, draft.index))
+  const index = Math.max(block?.first ?? 0, Math.min(block?.last ?? exam.questions.length - 1, draft.index))
   return <ExamShell exam={exam} onExit={onExit} session={{
     serverGraded: true,
     responses: draft.answers,
     view: { ...draft, index },
     remainingSeconds: remaining,
+    block,
+    onFinishBlock: () => openBlock(nextBlock(blocks, currentBlock(blocks, draftRef.current.block, Date.now()), Date.now())),
     result,
     busy,
     disabled: locked || busy,
@@ -88,7 +112,7 @@ function ServerExam({ exam, ownerId, initialDraft, onExit }) {
     savedLocally,
     onNavigate: next => updateDraft({ index: next }),
     onAnswer: (id, value) => {
-      if (draftRef.current.submittedDurationSec != null || remainingSeconds(draftRef.current) === 0 || submitting.current) return
+      if (draftRef.current.submittedDurationSec != null || (!blockState && remainingSeconds(draftRef.current) === 0) || (blockState && remaining === 0) || submitting.current) return
       const question = exam.questions.find(item => item.id === id)
       updateDraft({ answers: mergeQuestionResponse(question, value, draftRef.current.answers) })
     },
@@ -108,25 +132,25 @@ function ServerExam({ exam, ownerId, initialDraft, onExit }) {
   }} />
 }
 
-export default function GenericSubjectApp({ subject }) {
+export default function GenericSubjectApp({ subject, index: importedIndex = null }) {
   const auth = useAuth()
   // Predmeti bez freeExam idu kroz PlanGate paid-only, pa je pregled ondje
   // već zaključan tierom — canSeeReview je fail-open true. Za freeExam
   // predmete PlanGate pušta i free korisnika, pa razradu rezultata gatira
   // canSeeDiscereAnalysis.
   const canSeeReview = subject.freeExam === true ? canSeeDiscereAnalysis(buildUserAccess(auth)) : true
-  const [index, setIndex] = useState(null)
+  const [index, setIndex] = useState(importedIndex)
   const [exam, setExam] = useState(null)
   const [pendingDraft, setPendingDraft] = useState(null)
   const [restartKey, setRestartKey] = useState(null)
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!importedIndex)
   const ownerId = auth.user?.id
-  const qaExam = subject.id === 'bio' && subject.status === 'qa' && process.env.NODE_ENV !== 'production'
-    ? index?.exams?.find(entry => entry.key === '2026_ljeto' && entry.qaStatus === 'structural-pass')
-    : null
+  // Ispit u provjeri otvara se samo dok predmet nije objavljen, i nikad u produkciji.
+  const preview = subject.status !== 'active' && process.env.NODE_ENV !== 'production'
 
   useEffect(() => {
+    if (importedIndex) return undefined
     let active = true
     setLoading(true)
     loadSubjectIndex(subject.id)
@@ -143,15 +167,17 @@ export default function GenericSubjectApp({ subject }) {
         }
       })
     return () => { active = false }
-  }, [subject.id])
+  }, [subject.id, importedIndex])
 
   async function openExam(key, restart = false) {
     setLoading(true)
     setError('')
     setRestartKey(null)
+    setPendingDraft(null)
     try {
       const loadedExam = await loadExam(subject.id, key)
-      if (subject.id === 'bio') {
+      // Ispit s rute nema ključ, pa ga ocjenjuje i sprema samo poslužitelj.
+      if (loadedExam.keys !== undefined || subject.id === 'bio') {
         if (!ownerId) throw new Error('Prijavi se za pokretanje ispita.')
         if (!loadedExam.revision || !loadedExam.contentVersion) {
           throw new Error('Za ovaj ispit nedostaje potvrđena revizija sadržaja.')
@@ -178,6 +204,7 @@ export default function GenericSubjectApp({ subject }) {
             contentVersion: loadedExam.contentVersion,
             startedAt: now,
             endsAt: now + loadedExam.meta.durationSec * 1000,
+            block: startBlocks(loadedExam.meta.blocks, now),
           }),
         })
       }
@@ -194,19 +221,15 @@ export default function GenericSubjectApp({ subject }) {
   }
 
   if (loading) return <div style={{minHeight:'70vh',display:'grid',placeItems:'center',color:'var(--muted)'}}>Učitavam…</div>
-  if (exam && subject.id === 'bio' && ownerId === pendingDraft?.ownerId) {
-    return <ServerExam key={pendingDraft.draft.attemptId} exam={exam} ownerId={ownerId} initialDraft={pendingDraft.draft} onExit={() => setExam(null)} />
+  if (exam && pendingDraft && ownerId === pendingDraft.ownerId) {
+    return <ExamTheme subject={subject}>
+      <ServerExam key={pendingDraft.draft.attemptId} exam={exam} ownerId={ownerId} initialDraft={pendingDraft.draft} onExit={() => { setExam(null); setPendingDraft(null) }} />
+    </ExamTheme>
   }
-  if (exam && subject.id !== 'bio') return <ExamShell exam={exam} onExit={() => setExam(null)} onComplete={saveResult} canSeeReview={canSeeReview} />
+  if (exam && !pendingDraft) return <ExamShell exam={exam} onExit={() => setExam(null)} onComplete={saveResult} canSeeReview={canSeeReview} />
   const messages = <>
     {error && <p role="alert" style={{padding:24,color:'var(--text)'}}>{error}</p>}
     {restartKey && <button type="button" onClick={() => openExam(restartKey, true)}>Pokreni novi pokušaj</button>}
   </>
-  if (qaExam) return <SubjectShell subject={subject}>
-    <h1>Ispit u provjeri</h1>
-    <p>{qaExam.label}</p>
-    {messages}
-    <button type="button" disabled={!ownerId} onClick={() => openExam(qaExam.key)}>Otvori ili nastavi ispit</button>
-  </SubjectShell>
-  return <>{messages}<SubjectExamHub subject={subject} index={index} onOpen={openExam} /></>
+  return <SubjectExamHub subject={subject} index={index} onOpen={openExam} preview={preview} messages={messages} />
 }
