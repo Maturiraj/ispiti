@@ -2,6 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import { e, LL, postAi } from '../utils/helpers';
 
+function proOffer(){
+  return e("a",{className:"ah-ai-btn",href:"/pro?plan=pro"},"🔒 Otključaj AI uz Pro");
+}
+
 function EssayGrader({q,answer,isPro,onPaywall}){
   const[state,setState]=useState("idle");
   const[result,setResult]=useState(null);
@@ -9,6 +13,7 @@ function EssayGrader({q,answer,isPro,onPaywall}){
   const hasAnswer=charCount>=30;
   const wordCount=(answer||"").trim().split(/\s+/).filter(Boolean).length;
 
+  if(!isPro) return proOffer();
   async function gradeEssay(){
     setState("loading");
     const isEsej=q.type==="es";
@@ -256,10 +261,11 @@ function MatQ({q,a,setA,rev}){
   );
 }
 
-function SaAiHelper({q}){
+function SaAiHelper({q,isPro}){
   const[aiState,setAiState]=useState("idle");
   const[aiText,setAiText]=useState("");
   useEffect(()=>{setAiState("idle");setAiText("");},[q.id]);
+  if(!isPro) return proOffer();
   async function fetchAi(){
     setAiState("loading");
     const prompt="Ti si profesor hrvatskog jezika i književnosti. Učenik uči za državnu maturu.\n\nPitanje: \""+q.q+"\"\nReferentni odgovor: "+q.sol?.ans+"\n\nNapiši kratko obrazloženje (2–4 rečenice) na hrvatskom koje objašnjava i proširuje taj odgovor — zašto je točan, koji pojam ili pravilo stoji iza njega. Budi konkretan i educativan.";
@@ -280,7 +286,7 @@ function SaAiHelper({q}){
 
 // qid je izvorni id pitanja (u virtualnim sesijama q.id je prenumeriran), pa distraktori
 // moraju ići po njemu, a ne po q.id.
-function AnswerHelper({q,show,onToggle,autoExpand,examKey,qid}){
+function AnswerHelper({q,isPro,show,onToggle,autoExpand,examKey,qid}){
   const _qid=qid!=null?qid:q.id;
   const[aiState,setAiState]=useState("idle");
   const[aiText,setAiText]=useState("");
@@ -346,6 +352,7 @@ Napiši kratko obrazloženje (2–4 rečenice) na hrvatskom koje objašnjava ZA�
       e("div",{className:"ah-exp-text"},q.exp)
     ),
     !q.exp&&(()=>{
+      if(!isPro) return proOffer();
       if(aiState==="idle") return e("button",{className:"ah-ai-btn",onClick:fetchAi},"🤖 AI objašnjenje");
       if(aiState==="loading") return e("button",{className:"ah-ai-btn loading",disabled:true},"🤖 Generira...");
       if(aiState==="error") return e("button",{className:"ah-ai-btn",onClick:fetchAi},"🤖 Pokušaj ponovo");
@@ -362,6 +369,7 @@ Napiši kratko obrazloženje (2–4 rečenice) na hrvatskom koje objašnjava ZA�
               e("strong",null,L+") "),staticD[L])))
         )
       : (()=>{
+          if(!isPro) return proOffer();
           if(dState==="idle") return e("button",{className:"ah-ai-btn",style:{marginTop:8},onClick:fetchDistractors},"🤖 Zašto su ostali krivi?");
           if(dState==="loading") return e("button",{className:"ah-ai-btn loading",style:{marginTop:8},disabled:true},"🤖 Analiziram...");
           if(dState==="error") return e("button",{className:"ah-ai-btn",style:{marginTop:8},onClick:fetchDistractors},"🤖 Pokušaj ponovo");

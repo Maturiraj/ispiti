@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { requireStandardOrPro } from "@/lib/billing/requirePro";
+import { requirePro } from "@/lib/billing/requirePro";
 import { isAiEndpointsEnabled } from "@/lib/config/featureFlags";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getUserTier } from "@/lib/billing/subscriptions";
@@ -23,9 +23,7 @@ export async function POST(req) {
   }
 
   try {
-    // Entitlement gate — Discere AI simulator je Standard+ značajka (vidi /uspjeh pricing).
-    // Prije je bilo dovoljno samo biti prijavljen (free korisnik je trošio Anthropic ključ).
-    const deny = await requireStandardOrPro(req, { source: "ai-simulator" });
+    const deny = await requirePro(req, { source: "ai-simulator" });
     if (deny) return deny;
 
     const supabase = await createClient();

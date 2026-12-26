@@ -913,7 +913,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
               value:answerText,
               onChange:ev=>setAnswers(p=>({...p,[q.id]:ev.target.value}))}),
             isRev&&e("div",{className:"fb info"},e("div",{className:"fbtitle"},"Referentni odgovor:"),e("div",{className:"fbtext"},q.sol?.ans)),
-            isRev&&e(SaAiHelper,{q})
+            isRev&&e(SaAiHelper,{q,isPro})
           ),
           /* ES */
           q.type==="es"&&e("div",null,
@@ -937,7 +937,7 @@ function Sim({exam,practice,examMode,onExit,onDone,onGoToExam,userData,isPro=fal
             e(EssayGrader,{q,answer:answerText,isPro,onPaywall})
           ),
           /* Answer helper za MC */
-          q.type==="mc"&&(practice||isRev)&&e(AnswerHelper,{q,examKey:qIdent.examKey,qid:qIdent.qid,show:isRev||!!shownAnswers[q.id],autoExpand:isRev,onToggle:()=>setShownAnswers(p=>({...p,[q.id]:true}))}),
+          q.type==="mc"&&(practice||isRev)&&e(AnswerHelper,{q,isPro,examKey:qIdent.examKey,qid:qIdent.qid,show:isRev||!!shownAnswers[q.id],autoExpand:isRev,onToggle:()=>setShownAnswers(p=>({...p,[q.id]:true}))}),
           /* Confidence prompt — after MC reveal in practice */
           q.type==="mc"&&practice&&isRev&&!confidence[q.id]&&e("div",{className:"conf-prompt"},
             e("span",{className:"conf-label"},"Koliko si siguran/na u odgovor?"),
