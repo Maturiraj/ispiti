@@ -3,6 +3,7 @@ import { XP_LEVELS } from '../hrvatskiSimulatorData';
 // chk i qIdentity zive u qcore.js jer ih uvozi i serverski kod; ovdje se samo prosljeđuju
 // dalje da postojeci uvozi iz helpers.js ostanu netaknuti.
 import { chk, qIdentity } from './qcore.js';
+import { calcXpGain } from './scoring.js';
 
 const e = React.createElement;
 const LL = ["A","B","C","D","E","F"];
@@ -10,7 +11,6 @@ const LL = ["A","B","C","D","E","F"];
 function getLevel(xp){let l=0;XP_LEVELS.forEach((v,i)=>{if(xp>=v)l=i;});return l;}
 function xpProgress(xp){const l=getLevel(xp);const cur=XP_LEVELS[l],next=XP_LEVELS[l+1]||XP_LEVELS[l]+500;return Math.min(100,Math.round((xp-cur)/(next-cur)*100));}
 function xpToNext(xp){const l=getLevel(xp);const next=XP_LEVELS[l+1]||XP_LEVELS[l]+500;return Math.max(0,next-xp);}
-function calcXpGain(pct,total){return Math.round((pct/100)*total*2+(pct>=70?20:0));}
 
 function lsSave(key, value){
   try{

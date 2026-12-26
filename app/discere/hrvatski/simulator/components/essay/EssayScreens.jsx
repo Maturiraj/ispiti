@@ -1,9 +1,12 @@
 'use client';
 import React, { useState, useEffect, Fragment } from 'react';
-import { ESEJI, SAZECI } from '../../hrvatskiSimulatorData';
+import TEKSTOVI from '../../data/esejiTekstovi.json';
+import { loadEssayKey } from '../../utils/examsLoader';
 import { e, lsSave, postAi } from '../../utils/helpers';
 import { canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers';
 import LockedResultsBlock from '@/components/discere/paywall/LockedResultsBlock';
+
+const { ESEJI, SAZECI } = TEKSTOVI;
 
 // ── AI dnevni limit (esej + sažetak dijele isti brojač) ──
 const ESEJ_AI_DNEVNI_LIMIT = 3;
@@ -44,10 +47,17 @@ function EssayTekstCard({ tekst, index }) {
 // ── Besplatna povratna informacija (0 API): samoprocjena po smjernicama + model-ključ ──
 // canSeeKey: model-ključ (puni očekivani odgovor) je Standard sadržaj — free korisniku
 // se ne renderira uopće, nego dobiva LockedResultsBlock s CTA-om. Samoprovjera po
-// smjernicama ostaje besplatna.
-function SamoprocjenaPanel({ smjernice, modelKljuc, naslov, canSeeKey = false }) {
+// smjernicama ostaje besplatna. loadKey dohvaća ključ s poslužitelja tek na zahtjev i tek
+// kad je pisanje završeno; bez njega zadatak ključa nema.
+function SamoprocjenaPanel({ smjernice, loadKey, finished = false, canSeeKey = false }) {
   const [checked, setChecked] = useState({});
-  const [showKey, setShowKey] = useState(false);
+  const [kljuc, setKljuc] = useState(null);
+  const [keyState, setKeyState] = useState("idle"); // idle | loading | poruka greške
+  async function showKey() {
+    setKeyState("loading");
+    try { setKljuc(await loadKey()); setKeyState("idle"); }
+    catch (err) { setKeyState(err.message); }
+  }
   const sm = smjernice || [];
   const doneCount = sm.filter((_, i) => checked[i]).length;
   return e("div", { className: "esej-ocjena-wrap", style: { marginTop: 16 } },
@@ -91,7 +101,7 @@ function SamoprocjenaPanel({ smjernice, modelKljuc, naslov, canSeeKey = false })
       sm.length > 0 && e("div", { style: { fontSize: 12, color: "var(--muted)", marginBottom: 16 } },
         "Obuhvaćeno: ", e("strong", { style: { color: doneCount === sm.length ? "var(--green)" : "var(--text)" } }, doneCount + " / " + sm.length)),
       /* Model-ključ */
-      modelKljuc
+      loadKey
         ? (!canSeeKey
           ? e(LockedResultsBlock, {
             label: "Model-ključ za ocjenjivanje",
@@ -100,11 +110,16 @@ function SamoprocjenaPanel({ smjernice, modelKljuc, naslov, canSeeKey = false })
             note: "Smjernice i samoprovjera ostaju besplatne. Model-odgovor — što se očekivalo — dolazi sa Standard planom.",
             upgradeHref: "/pro?from=hrv-esej&plan=standard"
           })
-          : showKey
+          : kljuc
           ? e("div", { style: { background: "rgba(75,123,255,.05)", border: "1px solid rgba(75,123,255,.2)", borderRadius: "var(--r)", padding: "14px 16px" } },
             e("div", { style: { fontSize: 11, fontWeight: 700, color: "var(--blue)", marginBottom: 8, letterSpacing: ".05em", textTransform: "uppercase" } }, "📖 Što se očekivalo (model-ključ)"),
-            e("div", { style: { fontSize: 13, color: "var(--text)", lineHeight: 1.75, whiteSpace: "pre-line" } }, modelKljuc))
-          : e("button", { className: "btn btn-g", style: { fontSize: 13 }, onClick: () => setShowKey(true) }, "📖 Pokaži što se očekivalo"))
+            e("div", { style: { fontSize: 13, color: "var(--text)", lineHeight: 1.75, whiteSpace: "pre-line" } }, kljuc))
+          : !finished
+          ? e("div", { style: { fontSize: 13, color: "var(--muted)" } }, "Model-ključ se otvara kad završiš esej.")
+          : e("div", null,
+            e("button", { className: "btn btn-g", style: { fontSize: 13 }, disabled: keyState === "loading", onClick: showKey },
+              keyState === "loading" ? "Učitavam…" : "📖 Pokaži što se očekivalo"),
+            !["idle", "loading"].includes(keyState) && e("p", { role: "alert", style: { fontSize: 13, color: "var(--red)", marginTop: 8 } }, keyState)))
         : e("div", { style: { fontSize: 12, color: "var(--muted)", lineHeight: 1.6, fontStyle: "italic" } },
           "Za ovaj zadatak gornje smjernice ujedno su i ključ — provjeri jesi li svaku obuhvatio/la.")
     )
@@ -216,8 +231,13 @@ function EssayMode({ esejKey, onBack, userData, isPro, onPaywall, userAccess }) 
     // Obrana u dubinu: ključ za ocjenjivanje ulazi u prompt, pa se AI poziv ne smije
     // sastaviti bez prava na razradu (gumb je već PRO-gated, ovo je druga brava).
     if (!canSeeKljuc) { onPaywall && onPaywall("esej"); return; }
+    // Ocjenjivanje završava pisanje: ključ se s poslužitelja traži tek za gotov esej.
+    setDone(true);
     setAiState("loading");
     setAiError("");
+    let ocjenaKljuc;
+    try { ocjenaKljuc = await loadEssayKey(esejKey); }
+    catch (err) { setAiError(err.message); setAiState("error"); return; }
     // Polazne tekstove kratimo (ključ + smjernice + učenikov esej nose ocjenu) da
     // prompt stane u dopuštenu duljinu poruke proxyja.
     const tekstoviStr = esej.tekstovi.map(t => "=== " + t.naslov + " ===\n" + (t.tekst || "").substring(0, 1200)).join("\n\n");
@@ -236,7 +256,7 @@ SMJERNICE ZA ESEJ:
 ${smjerniceStr}
 
 KLJUČ ZA OCJENJIVANJE:
-${esej.ocjenaKljuc}
+${ocjenaKljuc}
 
 ESEJ UČENIKA (${wc} riječi):
 ${tekst}
@@ -330,7 +350,7 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
       },
         "Razina " + (esej.razina || "B")),
       !done && e("span", { className: "timer" + (secLeft < 600 ? " danger" : secLeft < 1800 ? " warn" : "") }, fmtTimer(secLeft)),
-      done && e("span", { style: { fontSize: 12, color: "var(--red)", fontWeight: 700, marginLeft: 8 } }, "⏰ Vrijeme isteklo")
+      done && e("span", { style: { fontSize: 12, color: "var(--red)", fontWeight: 700, marginLeft: 8 } }, secLeft > 0 ? "✓ Esej završen" : "⏰ Vrijeme isteklo")
     ),
     e("div", { className: "esej-screen" },
       /* Tekstovi za čitanje — sklopivi */
@@ -398,7 +418,9 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
           ),
           saved && e("span", { style: { fontSize: 11, color: "var(--green)", fontWeight: 600 } }, "✓ Automatski spremljeno"),
           e("span", { style: { fontSize: 11, color: "var(--muted)" } }, "Automatski se sprema")
-        )
+        ),
+        !done && e("button", { className: "btn btn-gold", style: { marginTop: 12 }, disabled: wc < 50, onClick: () => setDone(true) },
+          wc < 50 ? "Završi esej (najmanje 50 riječi)" : "Završi esej ✓")
       ),
       /* AI Ocjena (PRO) */
       e("div", { className: "esej-ocjena-wrap" },
@@ -436,7 +458,7 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
                 style: { opacity: wc < 50 ? .5 : 1 },
                 onClick: () => isPro ? ocijeniEsej() : onPaywall && onPaywall("esej")
               },
-                isPro ? "🤖 Ocijeni esej" : "🔒 AI ocjenjivanje (PRO)",
+                isPro ? (done ? "🤖 Ocijeni esej" : "🤖 Završi i ocijeni esej") : "🔒 AI ocjenjivanje (PRO)",
                 isPro && aiPreostalo <= 1 && e("span", { style: { fontSize: 11, marginLeft: 6, opacity: .8 } }, "(zadnje ocjenjivanje danas)")
               )
           ),
@@ -495,7 +517,7 @@ Odgovori ISKLJUČIVO u JSON formatu bez ikakvog teksta prije ili poslije:
         )
       ),
       /* Besplatna povratna informacija — svima, bez API troška */
-      e(SamoprocjenaPanel, { smjernice: esej.smjernice, modelKljuc: esej.ocjenaKljuc, canSeeKey: canSeeKljuc })
+      e(SamoprocjenaPanel, { smjernice: esej.smjernice, loadKey: () => loadEssayKey(esejKey), finished: done, canSeeKey: canSeeKljuc })
     )
   );
 }
@@ -545,9 +567,6 @@ function SazetakListScreen({ onBack, onSazetak }) {
 // ── Pisanje sažetka ──
 function SazetakMode({ sazetakKey, onBack, isPro, onPaywall, userAccess }) {
   const saz = SAZECI[sazetakKey];
-  // SAZECI trenutačno nemaju model-ključ, ali gating se prenosi da ključ ne procuri
-  // ako se podatak doda.
-  const canSeeKljuc = canSeeDiscereAnalysis(userAccess);
   const lsKey = "discere_sazetak_" + sazetakKey;
   const [tekst, setTekst] = useState(() => {
     try { return JSON.parse(localStorage.getItem(lsKey) || "null") || ""; }
@@ -768,7 +787,7 @@ Odgovori ISKLJUČIVO u JSON formatu:
       )
     ),
     /* Besplatna povratna informacija — svima, bez API troška */
-    e(SamoprocjenaPanel, { smjernice: saz.smjernice, modelKljuc: saz.ocjenaKljuc || null, canSeeKey: canSeeKljuc })
+    e(SamoprocjenaPanel, { smjernice: saz.smjernice })
   );
 }
 

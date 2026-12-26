@@ -94,8 +94,7 @@ it('istekla sesija nije gost: odgovor je 401, bez ocjene i rješenja', async () 
   expect(await res.json()).not.toHaveProperty('officialAnswers')
 })
 
-it('ocjena gosta slijedi pragove pojedinog predmeta', async () => {
+it('ocjena gosta iz matematike slijedi njezine pragove', async () => {
   const { legacyGrade } = await import('@/lib/exam-secrets/guest')
-  expect([49,50,60,75,89,90].map(p => legacyGrade('hrv',p))).toEqual([1,2,3,4,4,5])
-  expect([39,40,55,70,84,85].map(p => legacyGrade('mat',p))).toEqual([1,2,3,4,4,5])
+  expect([39,40,55,70,84,85].map(p => legacyGrade(p))).toEqual([1,2,3,4,4,5])
 })

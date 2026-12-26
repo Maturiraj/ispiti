@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect, useRef, useMemo, Fragment } from 'react';
-import { EXAMS, TOPIC_LABELS } from '../hrvatskiSimulatorData';
+import { TOPIC_LABELS } from '../hrvatskiSimulatorData';
 import { e } from '../utils/helpers';
 import { POJMOVNIK, POJMOVNIK_HRV } from '../data/pojmovnikData';
 import { PojmTip } from './OnboardingAndLists';

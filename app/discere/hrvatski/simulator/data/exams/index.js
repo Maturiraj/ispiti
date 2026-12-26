@@ -1,3 +1,4 @@
+// @exam-secret — samo poslužitelj (ADR-001)
 /* Auto-generated index for hrvatskiSimulatorData — DO NOT EDIT */
 /* Regenerate with: node scripts/split-simulator-data.mjs */
 

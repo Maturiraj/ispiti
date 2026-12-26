@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, Fragment } from 'react';
-import { EXAMS, TOPIC_LABELS, LEVEL_NAMES, XP_LEVELS } from '../hrvatskiSimulatorData';
+import { TOPIC_LABELS, LEVEL_NAMES, XP_LEVELS } from '../hrvatskiSimulatorData';
 import { e, getLevel, xpProgress, xpToNext } from '../utils/helpers';
 import { AnalyticsPanel } from './analytics/AnalyticsPanel';
 

@@ -1,7 +1,9 @@
 'use client';
 import React, { useState, useMemo, Fragment } from 'react';
 import { EXAMS, TOPIC_LABELS, ESEJI, SAZECI, TLBL } from '../hrvatskiSimulatorData';
-import { e, LL, chk } from '../utils/helpers';
+import { e, LL } from '../utils/helpers';
+import { loadExam, loadExams } from '../utils/examsLoader';
+import { LoadStatus, useLoad } from './ExamGate';
 import { canSeeDiscereAnalysis } from '@/components/discere/paywall/paywallHelpers';
 import LockedResultsBlock from '@/components/discere/paywall/LockedResultsBlock';
 
@@ -20,20 +22,27 @@ function BrowseScreen({onBack,initialSearch,initialGlobal,userAccess}){
   // uopće ne renderira (blur nije zaštita) nego ga zamjenjuje LockedResultsBlock.
   const canSeeSolutions=canSeeDiscereAnalysis(userAccess);
 
+  // Zadaci stižu po ispitu. Rješenja su u odgovoru samo za ispit koji je učenik predao.
+  // Pretraga svih ispita dohvaća cijelu banku, pa je dio Standard plana.
+  const mode=canSeeSolutions?"practice":"exam";
+  const globalLocked=globalSearch&&!canSeeSolutions;
+  const load=useLoad(globalSearch
+    ?(globalLocked?null:()=>loadExams(Object.values(EXAMS).filter(ex=>ex.pravi&&(ex.razina==="A"||ex.jedinstven)).map(ex=>ex.key),mode))
+    :selExam&&(()=>loadExam(selExam,mode).then(ex=>({[ex.key]:ex}))),[globalSearch,selExam,mode]);
+  const wanted=globalSearch?!globalLocked:!!selExam;
+  const loaded=wanted&&load.status==="ready"&&(globalSearch||load.data[selExam])?load.data:null;
   const exam=selExam?EXAMS[selExam]:null;
 
   const allQuestions=useMemo(()=>{
     const qs=[];
-    Object.values(EXAMS).forEach(ex=>{
-      // Uključi sve: A, B i jedinstven ispite
-      if(!ex.pravi||!Array.isArray(ex.qs)||ex.qs.length===0) return;
-      if(ex.razina!=="A" && !ex.jedinstven) return;
+    if(globalSearch) Object.values(loaded||{}).forEach(ex=>{
       ex.qs.forEach(q=>qs.push({...q,_examKey:ex.key,_examLabel:ex.year+" — "+(ex.season==="ljeto"?"Ljetni":ex.season==="zima"?"Zimski":"Jesenski")}));
     });
     return qs;
-  },[]);
+  },[loaded,globalSearch]);
 
-  const sourceQs=globalSearch?allQuestions:(exam?exam.qs:[]);
+  const sourceQs=globalSearch?allQuestions:(loaded?.[selExam]?.qs||[]);
+  const awaiting=canSeeSolutions&&sourceQs.some(q=>!q.sol);
   const questions=sourceQs.filter(q=>{
     if(filterTopic!=="sve"&&q.topic!==filterTopic) return false;
     if(filterType!=="sve"&&q.type!==filterType) return false;
@@ -45,7 +54,7 @@ function BrowseScreen({onBack,initialSearch,initialGlobal,userAccess}){
   });
 
   // Samo unikatni ispiti (A razina)
-  const examList=Object.values(EXAMS).filter(ex=>ex.pravi&&Array.isArray(ex.qs)&&ex.qs.length>0).sort((a,b)=>b.year-a.year||(a.season==="ljeto"?-1:1)||(a.razina==="A"?-1:1));
+  const examList=Object.values(EXAMS).filter(ex=>ex.pravi&&ex.qCount>0).sort((a,b)=>b.year-a.year||(a.season==="ljeto"?-1:1)||(a.razina==="A"?-1:1));
   const years=[...new Set(examList.map(ex=>ex.year))];
   const availableTopics=[...new Set(sourceQs.map(q=>q.topic||"ostalo"))].sort();
   const availableTypes=[...new Set(sourceQs.map(q=>q.type))];
@@ -88,7 +97,9 @@ function BrowseScreen({onBack,initialSearch,initialGlobal,userAccess}){
           globalSearch?"🔍 Globalna pretraga (uklj.)":"🔍 Pretraži sve ispite"),
         !globalSearch&&!selExam&&e("span",{style:{fontSize:12,color:"var(--muted)"}},"ili odaberi ispit ispod")
       ),
-      (selExam||globalSearch)&&e("div",{style:{marginBottom:12}},
+      wanted&&!loaded&&e(LoadStatus,{state:load.status==="ready"?{status:"loading"}:load,label:globalSearch?"Učitavam sve ispite…":"Učitavam ispit…"}),
+      loaded&&awaiting&&e("p",{role:"status",style:{fontSize:13,color:"var(--muted)",marginBottom:12}},"Točni odgovori i obrazloženja vide se samo za ispite koje si predao/la u ispitnom modu."),
+      loaded&&e("div",{style:{marginBottom:12}},
         e("div",{style:{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginBottom:8}},
           e("input",{type:"text",placeholder:"Pretraži pitanja, odgovore, teme...",value:search,onChange:ev=>setSearch(ev.target.value),
             autoFocus:!!(initialSearch||initialGlobal),
@@ -104,17 +115,17 @@ function BrowseScreen({onBack,initialSearch,initialGlobal,userAccess}){
           availableTopics.map(t=>e("button",{key:t,className:"filter-chip"+(filterTopic===t?" active":""),onClick:()=>setFilterTopic(filterTopic===t?"sve":t)},TOPIC_LABELS[t]||t))
         )
       ),
-      (selExam||globalSearch)&&e("div",{style:{fontSize:12,color:"var(--muted)",marginBottom:12}},
+      loaded&&e("div",{style:{fontSize:12,color:"var(--muted)",marginBottom:12}},
         questions.length+" pitanja"+(search||filterTopic!=="sve"||filterType!=="sve"?" (filtrirano)":"")+(globalSearch?" · svi ispiti":"")),
       (selExam||globalSearch)&&!canSeeSolutions&&e(LockedResultsBlock,{label:"Točni odgovori i obrazloženja",rows:3,minHeight:150,
-        note:"Sva pitanja svih ispita možeš pregledavati i pretraživati besplatno. Točni odgovori, obrazloženja i analiza dolaze sa Standard planom.",
+        note:"Pitanja svakog ispita možeš pregledavati besplatno. Pretraga svih ispita odjednom, točni odgovori i obrazloženja dolaze sa Standard planom.",
         upgradeHref:"/pro?from=hrv-browse&plan=standard"}),
-      (selExam||globalSearch)&&e("div",{style:{display:"flex",flexDirection:"column",gap:8}},
+      loaded&&e("div",{style:{display:"flex",flexDirection:"column",gap:8}},
         questions.slice(0,100).map((q,i)=>renderQuestion(q,i,globalSearch)),
         questions.length>100&&e("div",{style:{textAlign:"center",padding:"16px 0",fontSize:13,color:"var(--muted)"}},"Prikazano 100 od "+questions.length+" — preciznom pretragom smanji broj rezultata.")
       ),
       !selExam&&!globalSearch&&e("div",null,
-        e("div",{style:{fontSize:13,color:"var(--muted)",marginBottom:16}},canSeeSolutions?"Odaberi ispit za pregled svih pitanja i točnih odgovora ili klikni 🔍 za globalnu pretragu:":"Odaberi ispit za pregled svih pitanja ili klikni 🔍 za globalnu pretragu. Točni odgovori i obrazloženja otključavaju se Standard planom."),
+        e("div",{style:{fontSize:13,color:"var(--muted)",marginBottom:16}},canSeeSolutions?"Odaberi ispit za pregled pitanja ili klikni 🔍 za globalnu pretragu. Točni odgovori otvaraju se nakon što ispit predaš:":"Odaberi ispit za pregled svih pitanja. Pretraga svih ispita, točni odgovori i obrazloženja otključavaju se Standard planom."),
         years.map(year=>{
           const yExams=examList.filter(ex=>ex.year===year);
           const open=expanded[year]!==false;
@@ -147,7 +158,7 @@ function BrowseScreen({onBack,initialSearch,initialGlobal,userAccess}){
                       ex.jedinstven&&e("span",{style:{fontSize:10,padding:"2px 7px",borderRadius:4,background:"rgba(100,210,100,.13)",border:"1px solid rgba(100,210,100,.3)",color:"#6dca6d",fontWeight:600}},"Jedinstven"),
                       e("span",{style:{fontSize:13,fontWeight:600}},ex.year+". — "+(ex.season==="ljeto"?"Ljetni":ex.season==="zima"?"Zimski":"Jesenski")+" rok"+(ex.razina?" · Razina "+ex.razina:""))
                     ),
-                    e("span",{style:{fontSize:12,color:"var(--muted)",flexShrink:0}},ex.qs.length+" pit. →")
+                    e("span",{style:{fontSize:12,color:"var(--muted)",flexShrink:0}},ex.qCount+" pit. →")
                   ),
                   /* Sažetak — samo jednom (uz jedinstven ili B razinu) */
                   saz&&(ex.jedinstven||(ex.razina==="B"&&!yExams.find(e2=>e2.season===ex.season&&e2.jedinstven)))&&

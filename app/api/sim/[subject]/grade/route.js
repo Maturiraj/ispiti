@@ -1,5 +1,5 @@
 import { officialAnswers } from '@/lib/exam-secrets/official'
-import { officialResult } from '@/lib/exam-secrets/official-result'
+import { OFFICIAL_SUBJECTS, officialResult } from '@/lib/exam-secrets/official-result'
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
@@ -573,6 +573,8 @@ export async function POST(request, { params } = {}) {
   const exam = await adapter.loadPublic(examKey)
   if (!exam) return fail('Ispit ne postoji.', 404)
 
+  const scoreAnswers = (qs, secrets, given) => adapter.score(qs, secrets, given, exam.meta)
+
   const tier = normalizeTier(await getUserTier(user.id))
   const paid = isPaidTier(tier)
   let version = null
@@ -618,11 +620,11 @@ export async function POST(request, { params } = {}) {
 
   function attachReview(result, secrets, ids = questionIds) {
     result.officialAnswers = officialAnswers(result.scores, secrets)
-    if (!paid || !['eng', 'soc'].includes(subject)) return
+    if (!paid || !OFFICIAL_SUBJECTS.includes(subject)) return
     const allowed = adapter.allowedExamKeys(tier)
     if (allowed && !new Set(allowed).has(examKey)) return
     result.details = Object.fromEntries(ids.map(id => [id, Object.fromEntries(
-      Object.entries(secrets[id] ?? {}).filter(([field]) => ['sol','exp','why','steps'].includes(field))
+      Object.entries(secrets[id] ?? {}).filter(([field]) => ['sol','exp','why','steps','distraktori'].includes(field))
     )]))
   }
 
@@ -648,7 +650,7 @@ export async function POST(request, { params } = {}) {
   // instanci. Dvotočka je izvan skupa dopuštenih klijentskih identifikatora.
   const officialId = 'exam:' + subject + ':' + examKey
   if (examMode) submission.attemptId = officialId
-  if (!examMode && (!paid || body.checkOnly === true) && (subject === 'eng' || subject === 'soc')) {
+  if (!examMode && (!paid || body.checkOnly === true) && OFFICIAL_SUBJECTS.includes(subject)) {
     const limit = await checkRateLimit(user.id, 'sim-preview:' + subject, 1000)
     if (limit.limited) return fail('Pričekaj prije sljedeće provjere.', 429)
     const single = body.checkOnly === true
@@ -669,7 +671,7 @@ export async function POST(request, { params } = {}) {
     }
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Provjera nije dostupna.', 503)
-    const result = await adapter.score(preview, secrets, answers)
+    const result = await scoreAnswers(preview, secrets, answers)
     if (paid) preparePractice(result, secrets, [preview[0].id])
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
   }
@@ -683,7 +685,7 @@ export async function POST(request, { params } = {}) {
    * službenog retka.
    */
   async function gradeAfterOfficial(savedAnswers, secrets) {
-    const result = await adapter.score(publicQs, secrets, answers)
+    const result = await scoreAnswers(publicQs, secrets, answers)
     const same = answersFingerprint(savedAnswers ?? {}) === answersFingerprint(answers)
     if (!same || !(await wasSubmitted(user.id, replayKey))) result.repeated = true
     attachReview(result, secrets)
@@ -697,7 +699,7 @@ export async function POST(request, { params } = {}) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
     if (examMode) return gradeAfterOfficial(prior.answers, secrets)
-    const replay = preparePractice(await adapter.score(publicQs, secrets, prior.answers ?? {}), secrets)
+    const replay = preparePractice(await scoreAnswers(publicQs, secrets, prior.answers ?? {}), secrets)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
   }
 
@@ -729,7 +731,7 @@ export async function POST(request, { params } = {}) {
   if (replay.limited && !examMode && unlocked) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    const result = preparePractice(await adapter.score(publicQs, secrets, answers), secrets)
+    const result = preparePractice(await scoreAnswers(publicQs, secrets, answers), secrets)
     // Bez upisa: redak je upisao prvi poziv (ili ga je odbio budžet, pa ga ovaj
     // ponovljeni pokušaj ne smije stvoriti mimo budžeta).
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
@@ -754,7 +756,7 @@ export async function POST(request, { params } = {}) {
   const secrets = await loadSecretsOrFail()
   if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
 
-  const result = await adapter.score(publicQs, secrets, answers)
+  const result = await scoreAnswers(publicQs, secrets, answers)
   // Dodatni stupci rezultata v2 stižu samo od adaptera koji ih daje (canonical);
   // engleski i sociologija upisuju isti redak kao i prije.
   const extras = progressExtras(result)

@@ -171,7 +171,7 @@ function PracticeListScreen({onBack,onPractice,onExamMode,userData,customQs,onIm
         years.map(year=>
           e(YearGroup,{
             key:year,year,
-            examList:Object.values(EXAMS).filter(ex=>Array.isArray(ex.qs)),
+            examList:Object.values(EXAMS),
             onExam:(key)=>onPractice(key)
           })
         )
