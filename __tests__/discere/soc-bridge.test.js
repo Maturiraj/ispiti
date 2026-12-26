@@ -212,8 +212,8 @@ describe('SociologijaClient — dohvat ispita', () => {
     expect(done.total).toBe(EXAM_INDEX.length)
     expect(done.delivered).toBe(EXAM_INDEX.length - 1)
     expect(seen).toBe(EXAM_INDEX.length)
-    // Skupni dohvat ide s mode=exam — najuži mogući payload.
-    for (const call of fetchMock.mock.calls) expect(String(call[0])).toContain('mode=exam')
+    // Skupni dohvat plaćenih vježbi koristi practice.
+    for (const call of fetchMock.mock.calls) expect(String(call[0])).toContain('mode=practice')
   })
 })
 

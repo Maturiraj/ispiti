@@ -577,14 +577,14 @@ describe('POST /api/sim/[subject]/grade', () => {
     expect(mocks.checkRateLimit).toHaveBeenCalledTimes(3)
   })
 
-  it('ponovljeni attemptId spremljen u bazi ocjenjuje SPREMLJENE odgovore, ne novoposlane', async () => {
+  it('nakon prve predaje ocjenjuje nove odgovore kao vježbu', async () => {
     const supabase = makeSupabase({ prior: { answers: { q1: 'a', q2: 'b', q3: 'a' }, exam_mode: true } })
     mocks.createClient.mockResolvedValue(supabase.client)
     const { POST } = await loadRoutes(makeAdapter())
 
     const payload = await (await POST(...postRequest({ ...baseBody('attempt-WXYZ'), answers: { q1: 'b', q2: 'a', q3: 'b' } }))).json()
 
-    expect(payload.cor).toBe(3)
+    expect(payload).toMatchObject({ repeated:true, cor:0, grade:'nedovoljan', xpGain:0 })
     expect(supabase.inserts).toHaveLength(0)
     expect(mocks.checkRateLimit).not.toHaveBeenCalled()
   })
@@ -594,7 +594,7 @@ describe('POST /api/sim/[subject]/grade', () => {
     mocks.createClient.mockResolvedValue(db.client)
     const { POST } = await loadRoutes(makeAdapter())
     const result = await (await POST(...postRequest(baseBody('another-submission')))).json()
-    expect(result).toMatchObject({ repeated:true, cor:0, xpGain:0, originalAnswers:{} })
+    expect(result).toMatchObject({ repeated:true, cor:2, grade:'dobar', xpGain:0 })
     expect(db.inserts).toHaveLength(0)
   })
 
@@ -819,14 +819,16 @@ describe('rute nad pravim engleskim adapterom', () => {
     expect(payload.qs.length).toBe(3)
   })
 
-  it('Pro prije predaje ne dobiva rješenja ni u vježbanju', async () => {
-    mocks.getUserTier.mockResolvedValue('pro')
+  it.each(['starter', 'pro'])('%s dobiva razradu za kartice i greške samo u vježbanju', async tier => {
+    mocks.getUserTier.mockResolvedValue(tier)
     const { GET } = await loadEngRoutes()
-
-    const payload = await (await GET(...engGetRequest('practice'))).json()
-
-    expect(payload.keys).toBe('none')
-    expect(payload.qs.every(q => q.sol === undefined)).toBe(true)
+    const load = async mode => (await GET(...engGetRequest(mode))).json()
+    const practice = await load('practice')
+    expect(practice.keys).toBe('full')
+    expect(practice.qs.some(q => q.sol && q.exp)).toBe(true)
+    const exam = await load('exam')
+    expect(exam.keys).toBe('none')
+    expect(exam.qs.every(q => !q.sol && !q.exp)).toBe(true)
   })
 
   it('tier iz query stringa se ignorira — vrijedi samo baza', async () => {

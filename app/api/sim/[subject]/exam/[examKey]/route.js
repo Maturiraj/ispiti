@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
-import { getAdapter } from '@/lib/exam-secrets/registry'
-import { stripQuestions } from '@/lib/exam-secrets'
-import { FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
+import { asKeySet, getAdapter } from '@/lib/exam-secrets/registry'
+import { mergeSecretsWithAllowance, countLeavesIn, stripQuestions } from '@/lib/exam-secrets'
+import { UNLIMITED, FREE_LIMIT } from '@/lib/exam-secrets/free-policy'
 import { consumeRateLimitSlots } from '@/lib/rate-limit'
 import { canAccessBiologyExam, isBiologyExamAvailable, loadExamVersion } from '@/lib/discere/content-loader'
 import {
@@ -97,8 +97,18 @@ export async function GET(request, { params } = {}) {
   // poluprebačenog adaptera i free korisnika s ključevima u pregledniku.
   const publicQs = stripQuestions(exam.qs, adapter.publicFields)
 
-  const qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
-  const keys = 'none'
+  let qs = !paid && mode === 'practice' ? publicQs.slice(0, FREE_LIMIT) : publicQs
+  let keys = 'none'
+  if (paid && mode === 'practice' && ['eng', 'soc'].includes(subject)) {
+    const allowed = asKeySet(adapter.allowedExamKeys(tier))
+    if (allowed === null || allowed.has(examKey)) {
+      const secrets = await adapter.loadSecrets(examKey)
+      if (!secrets) return fail('Vježbanje trenutno nije dostupno.', 503)
+      const merged = mergeSecretsWithAllowance(publicQs, secrets, UNLIMITED)
+      qs = merged.qs
+      keys = merged.mergedLeaves >= countLeavesIn(publicQs) ? 'full' : merged.mergedLeaves ? 'partial' : 'none'
+    }
+  }
 
   return NextResponse.json(
     { key: exam.key ?? examKey, meta: exam.meta ?? {}, texts: exam.texts ?? {}, qs, keys, ...version },

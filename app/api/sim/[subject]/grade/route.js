@@ -308,8 +308,7 @@ function buildBody(result, paid) {
     xpGain: Number(result?.xpGain) || 0,
     scores: isPlainObject(result?.scores) ? result.scores : {},
   }
-  if (result.originalAnswers) {
-    body.originalAnswers = result.originalAnswers
+  if (result.repeated) {
     body.repeated = true
     body.xpGain = 0
   }
@@ -627,11 +626,12 @@ export async function POST(request, { params } = {}) {
   if (prior) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    // Ocjenjuju se SPREMLJENI odgovori, ne novoposlani — inače bi ponovljeni
-    // attemptId bio besplatan dodatni pokušaj.
-    const replay = await adapter.score(publicQs, secrets, isPlainObject(prior.answers) ? prior.answers : {})
-    if (examMode) replay.originalAnswers = prior.answers ?? {}
-    if (examMode && prior.exam_mode) attachReview(replay, secrets)
+    // Ponovni ispit ocjenjuje se kao vježba, bez novog službenog retka.
+    const replay = await adapter.score(publicQs, secrets, examMode ? answers : prior.answers ?? {})
+    if (examMode) {
+      replay.repeated = true
+      attachReview(replay, secrets)
+    }
     writeAttemptCache(cacheKey, replay)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
   }
@@ -700,8 +700,8 @@ export async function POST(request, { params } = {}) {
     if (insertError.code === UNIQUE_VIOLATION) {
       const first = await findPriorAttempt(supabase, user.id, subject, examKey, officialId)
       if (first?.exam_mode) {
-        const saved = await adapter.score(publicQs, secrets, first.answers ?? {})
-        saved.originalAnswers = first.answers ?? {}
+        const saved = await adapter.score(publicQs, secrets, answers)
+        saved.repeated = true
         attachReview(saved, secrets)
         return NextResponse.json(buildBody(saved, paid), { headers: HEADERS })
       }
