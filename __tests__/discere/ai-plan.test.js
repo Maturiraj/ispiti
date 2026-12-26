@@ -9,7 +9,7 @@ function client() {
 }
 vi.mock('@supabase/ssr', () => ({ createServerClient: () => client() }))
 vi.mock('@/lib/supabase/server', () => ({ createClient: () => client() }))
-vi.mock('@/lib/billing/subscriptions', () => ({ getUserTier: async () => state.tier }))
+vi.mock('@/lib/billing/subscriptions', () => ({ getUserTier: async () => state.tier, loadUserTier: async () => state.tier }))
 vi.mock('@/lib/analytics/paywallEvents', () => ({ trackPaywallEventServer: async () => {}, PAYWALL_EVENTS: {} }))
 vi.mock('@/lib/config/featureFlags', () => ({ isAiEndpointsEnabled: () => true }))
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ limited: false }) }))
