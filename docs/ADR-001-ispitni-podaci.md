@@ -97,7 +97,9 @@ zapisa ima `no-store`.
 
 Odgovori svih ruta imaju `Cache-Control: private, no-store` i `Vary: Cookie`. Potrebne su
 migracije `20260922000001`, `20260922010000` i `attempt_record` iz modula `server`.
-Hrvatski i matematika dobivaju ista pravila kad prijeđu na zajedničke rute (odjeljak 8).
+Hrvatski i matematika dobivaju ista pravila kad prijeđu na zajedničke rute (odjeljak 8). Do tada
+njihove rezultate upisuje preglednik, pa se percentil za njih ne prikazuje. Pokusna biologija je
+izuzeta i ista pravila dobiva prije objave.
 
 Sljedeće bilješke opisuju ranije faze. U slučaju razlike primjenjuje se odjeljak 5.
 

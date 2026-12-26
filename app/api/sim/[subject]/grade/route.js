@@ -282,8 +282,7 @@ async function saveVerified(row, extraColumns) {
   try {
     return await insertProgress(createAdminClient(), row, extraColumns)
   } catch (error) {
-    console.error('[sim/grade] upis potvrđenog rezultata nije uspio.', error)
-    return { message: 'upis nije uspio' }
+    return error instanceof Error ? error : { message: 'upis nije uspio' }
   }
 }
 
@@ -335,6 +334,7 @@ function buildBody(result, paid) {
     body.repeated = true
     body.xpGain = 0
   }
+  if (result.serverSaved === false) body.serverSaved = false
   if (result.awaitingSubmission) body.awaitingSubmission = true
   if (paid && result.details) body.details = result.details
   if (result.officialAnswers) body.officialAnswers = result.officialAnswers
@@ -646,12 +646,21 @@ export async function POST(request, { params } = {}) {
   if (!examMode && (!paid || body.checkOnly === true) && (subject === 'eng' || subject === 'soc')) {
     const limit = await checkRateLimit(user.id, 'sim-preview:' + subject, 1000)
     if (limit.limited) return fail('Pričekaj prije sljedeće provjere.', 429)
-    const preview = paid ? publicQs.filter(q => Object.hasOwn(answers, q.id)) : publicQs.slice(0, FREE_LIMIT)
-    if (paid && preview.length !== 1) return fail('Predaj jedan odgovor.', 400)
+    const single = body.checkOnly === true
+    const available = paid ? publicQs : publicQs.slice(0, FREE_LIMIT)
+    const preview = single ? available.filter(q => Object.hasOwn(answers, q.id)) : available
+    if (single && preview.length !== 1) return fail('Predaj jedan odgovor.', 400)
     // Dok rješenja nisu otvorena, uzastopne provjere istog zadatka otkrile bi ga.
-    if (paid && !unlocked) {
+    if (!unlocked && !single) {
+      const budget = await consumeBudgetSlot(user.id, subject, examKey, false)
+      if (!budget.ok) {
+        return fail('Iskorišten je dnevni broj vježbanja za ovaj ispit. Pokušaj ponovno sutra.', 429,
+          { 'Retry-After': String(budget.retryAfterSec) })
+      }
+    }
+    if (!unlocked && single) {
       const once = await checkRateLimit(user.id, `sim-check:${subject}:${examKey}:${preview[0].id}`, DAY_MS)
-      if (once.limited) return fail('Ovaj zadatak možeš ponovno provjeriti nakon predaje ispita.', 429)
+      if (once.limited) return fail('Ovaj zadatak danas je već provjeren. Ponovno ga možeš provjeriti sutra ili nakon predaje ispita.', 429)
     }
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Provjera nije dostupna.', 503)
@@ -748,6 +757,11 @@ export async function POST(request, { params } = {}) {
   // Potvrđeni zapis smije upisati samo poslužitelj, pa ide servisnim ključem.
   const row = { ...buildProgressRow(submission, exam, result, extras), source: 'ispit', verified: true }
   const insertError = await saveVerified(row, Object.keys(extras))
+  if (insertError && insertError.code !== UNIQUE_VIOLATION) {
+    console.error(`[sim/grade] ${subject}/${examKey}: rezultat nije upisan.`, insertError)
+    // Vježbu tada upisuje preglednik, kao nepotvrđen zapis.
+    result.serverSaved = false
+  }
   if (insertError && examMode) {
     if (insertError.code === UNIQUE_VIOLATION) {
       // Istodobna predaja već je upisala službeni rezultat.

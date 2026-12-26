@@ -4736,6 +4736,7 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
     return chk(q,answers[q.id]);
   }
 
+  const gradedN=scoreMap?Object.values(scoreMap).filter(v=>typeof v==="boolean").length:autoQ.length;
   const waiting=!score&&!submitError;
   const failed=!score&&!!submitError;
   const cor=score?(Number(score.cor)||0):autoQ.filter(q=>verdict(q)===true).length;
@@ -4883,7 +4884,7 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
       ),
       score?.repeated&&e("p",{role:"status"},"Vježba · Ocjena "+score.grade+" · "+score.pct+" %. Prvi službeni rezultat i percentil ostaju isti. Bez dodatnog XP-a."),
       score?.officialAnswers&&e("details",null,e("summary",null,"Službeni odgovori"),
-        manQ.length>0&&e("p",null,"Ocjena se odnosi na "+(QSR.length-manQ.length)+" od "+QSR.length+" zadataka. Ostale odgovore usporedi sa službenima."),
+        gradedN<QSR.length&&e("p",null,"Ocjena se odnosi na "+gradedN+" od "+QSR.length+" zadataka. Ostale odgovore usporedi sa službenima."),
         exam.qs.map((q,i)=>score.officialAnswers[q.id]&&e("p",{key:q.id},(i+1)+". "+score.officialAnswers[q.id]))),
       !locked&&wrongAutoQ.length>0&&e("div",{style:{marginBottom:22}},
         e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",color:"var(--muted)",marginBottom:10}},"Pogrešni odgovori ("+wrongAutoQ.length+")"),
@@ -5017,7 +5018,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
         data.officialAnswers?.[id], data.details?.[id]?.exp,
         data.awaitingSubmission&&'Rješenje se otvara nakon prve predaje ovog ispita.'].filter(v => typeof v === 'string').join(' · ')
       setPreview(prev => ({ ...prev, [id]: text }))
-    }catch{ setPreview(prev=>({...prev,[question.id]:"Pokušaj ponovno."})); }
+    }catch(err){ setPreview(prev=>({...prev,[question.id]:(err&&err.status===429&&err.message)||"Pokušaj ponovno."})); }
   }
   // Nacrt se čita JEDNOM, pri montiranju — inicijalizator stanja se izvrši samo
   // tada, pa localStorage i Date.now() ne ulaze u svaki render.
@@ -5315,7 +5316,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
       attemptId:attemptIdRef.current,durationSec}).then(function(result){
       submittingRef.current=false;
       setSubmitting(false);setRetryIn(0);setSubmitError(null);
-      if(result){setServerScore(result);finalize(result,true);return;}
+      if(result){setServerScore(result);finalize(result,result.serverSaved!==false);return;}
       // Ruta je odgovorila, ali bez upotrebljivog rezultata. S ključevima se
       // pokušaj spašava lokalno; bez njih ekran mora ponuditi ponovni pokušaj,
       // a ne ostati zauvijek na „Ocjenjujemo…“.
@@ -7667,6 +7668,7 @@ function App(){
   }
   function goPracticeExamErrors(wrongQs, srcExam){
     if(!socFeatureGate())return;
+    if(!wrongQs.every(hasKey)){window.alert(SOC_PRACTICE_LOCKED);return;}
     // Start a practice session with only the wrong questions from this exam
     const virtualExam = {
       key:"exam_errors_session",

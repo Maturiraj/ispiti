@@ -393,4 +393,23 @@ describe('predaja odbijena razmakom (429 + Retry-After)', () => {
     // Odgovori su isti, pa je i otisak pokušaja isti.
     expect(api.calls.grade[1].answers).toEqual(api.calls.grade[0].answers);
   });
+
+  it('nakon osvježavanja stranice ista predaja nosi isti attemptId', async () => {
+    const key = 'vis_2024_ljeto';
+    api = installSimApiMock({ exams: { [key]: { ...makeVisaExam(), key } }, tier: 'free', gradeStatus: 503 });
+    const exam = { ...makeVisaExam(), key, qs: makeVisaExam().qs.map(({ sol, exp, ...rest }) => rest) };
+    const props = { exam, examMode: true, timedMode: false, examContext: {}, onExit: vi.fn(), onDone: vi.fn(),
+      userAccess: FREE_ACCESS, isPro: false, examLookup: {}, soundOn: false };
+    render(e(ExamPlayScreen, props));
+    fireEvent.click(screen.getByRole('button', { name: 'Završi dio →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Završi dio →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Predaj ispit' }));
+    await waitFor(() => expect(api.calls.grade).toHaveLength(1));
+
+    cleanup();
+    render(e(ExamPlayScreen, props));
+    fireEvent.click(screen.getByRole('button', { name: 'Predaj ispit' }));
+    await waitFor(() => expect(api.calls.grade).toHaveLength(2));
+    expect(api.calls.grade[1].attemptId).toBe(api.calls.grade[0].attemptId);
+  });
 });

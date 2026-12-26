@@ -382,6 +382,12 @@ describe('soc engine — rješenja u vježbi tek nakon prve predaje', () => {
     await tick()
     expect(ctx.text()).toContain('PRIMJER ODGOVORA')
     expect(ctx.text()).toContain(`Ocjena se odnosi na ${AUTO_QS.length} od ${publicExam.qs.length} zadataka`)
+
+    // Greške nepredanog ispita ne otvaraju vježbu bez ključeva.
+    ctx.win.alert = (message) => { ctx.alert = message }
+    ctx.click(ctx.find('button', 'Vježbaj greške'), 'greške')
+    await tick()
+    expect(ctx.alert).toContain('Prvo predaj jedan ispit')
   })
 })
 
