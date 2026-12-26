@@ -35,13 +35,14 @@ const publicExam = JSON.parse(readFileSync(path.join(ROOT, 'content', 'soc', 'ex
 const secrets = JSON.parse(readFileSync(path.join(ROOT, 'lib', 'data', 'soc', 'secrets', `${EXAM_KEY}.json`), 'utf8'))
 
 /** Envelope rute GET /api/sim/soc/exam/<key>, sa ili bez ključeva. */
-function envelope({ withKeys }) {
+function envelope({ withKeys, awaitingSubmission = false }) {
   const qs = publicExam.qs.map((q) => (withKeys && secrets[q.id] ? { ...q, ...secrets[q.id] } : { ...q }))
   const merged = qs.filter((q) => q.sol).length
   return {
     key: publicExam.key,
     meta: publicExam.meta,
     texts: publicExam.texts,
+    awaitingSubmission,
     qs,
     keys: merged === 0 ? 'none' : merged >= qs.length ? 'full' : 'partial',
   }
@@ -353,37 +354,60 @@ describe('soc engine — rješenja u vježbi tek nakon prve predaje', () => {
     expect(ctx.text()).not.toContain('Prvo predaj jedan ispit')
   })
 
-  it('vježba nepredanog ispita: provjera i rezultat bez rješenja, zatim rezultat ispita sa službenima', async () => {
-    const ctx = boot()
+  async function openPractice(ctx) {
     await start(ctx, PRO)
     await openExamRow(ctx)
     ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'exam', exam: envelope({ withKeys: false }) })
     await tick()
     ctx.click(ctx.find('.mode-card', 'Vjež'), 'vježbanje')
     await tick()
-    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'practice', exam: envelope({ withKeys: false }) })
+    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'practice', exam: envelope({ withKeys: false, awaitingSubmission: true }) })
     await tick()
+  }
 
-    ctx.click(ctx.all('.opt')[0], 'odgovor')
-    await tick()
-    ctx.click(ctx.find('button', 'Provjeri'), 'provjeri')
-    await tick()
-    const check = ctx.of('DISCERE_SUBMIT')[0]
-    expect(check.checkOnly).toBe(true)
-    ctx.toFrame({ type: 'DISCERE_GRADE', attemptId: check.attemptId, result: { scores: { [publicExam.qs[0].id]: false }, awaitingSubmission: true } })
-    await tick()
-    expect(ctx.text()).toContain('Rješenje se otvara nakon prve predaje ovog ispita.')
+  it('vježba nepredanog ispita: bez provjere po zadatku, samo ukupan rezultat', async () => {
+    const ctx = boot()
+    await openPractice(ctx)
+    expect(ctx.find('button', 'Provjeri')).toBeFalsy()
+    expect(ctx.text()).toContain('otvaraju se nakon prve predaje ovog ispita')
 
     await submitExam(ctx)
-    const submit = ctx.of('DISCERE_SUBMIT')[1]
+    const [submit] = ctx.of('DISCERE_SUBMIT')
+    ctx.toFrame({ type: 'DISCERE_GRADE', attemptId: submit.attemptId, result: { pct: 40, grade: 2, cor: 6, total: 15, awaitingSubmission: true } })
+    await tick()
+    expect(ctx.text()).toContain('40 % · Ocjena 2 · Točno 6 od 15')
+    expect(ctx.of('DISCERE_RESULT')).toHaveLength(0)
+  })
+
+  it('nepotpuna vježba vraća učenika na zadatke', async () => {
+    const ctx = boot()
+    await openPractice(ctx)
+    ctx.win.alert = (message) => { ctx.alert = message }
+    await submitExam(ctx)
+    const [submit] = ctx.of('DISCERE_SUBMIT')
+    ctx.toFrame({ type: 'DISCERE_GRADE_ERROR', attemptId: submit.attemptId, status: 422, error: 'Odgovori na sve zadatke.' })
+    await tick()
+    expect(ctx.alert).toBe('Odgovori na sve zadatke.')
+    expect(ctx.find('button', 'Predaj')).toBeTruthy()
+  })
+
+  it('nakon predaje ispita vide se službeni odgovori i doseg ocjene', async () => {
+    const ctx = boot()
+    await start(ctx, PRO)
+    await openExamRow(ctx)
+    ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'exam', exam: envelope({ withKeys: false }) })
+    await tick()
+    ctx.click(ctx.find('.mode-card', 'Simulacija') || ctx.find('.mode-card', 'Ispit'), 'ispit')
+    await tick()
+    await submitExam(ctx)
+    const [submit] = ctx.of('DISCERE_SUBMIT')
     const manual = publicExam.qs.find((q) => q.type === 'sa')
-    const result = { pct: 0, grade: 1, cor: 0, total: AUTO_QS.length, bodovi: null, xpGain: 10, scores: serverScores([]) }
-    ctx.toFrame({ type: 'DISCERE_GRADE', attemptId: submit.attemptId, result: { ...result, officialAnswers: { [manual.id]: 'PRIMJER ODGOVORA' } } })
+    ctx.toFrame({ type: 'DISCERE_GRADE', attemptId: submit.attemptId, result: {
+      pct: 0, grade: 1, cor: 0, total: AUTO_QS.length, bodovi: null, xpGain: 10, scores: serverScores([]),
+      officialAnswers: { [manual.id]: 'PRIMJER ODGOVORA' } } })
     await tick()
     expect(ctx.text()).toContain('PRIMJER ODGOVORA')
     expect(ctx.text()).toContain(`Ocjena se odnosi na ${AUTO_QS.length} od ${publicExam.qs.length} zadataka`)
-
-    // Greške nepredanog ispita ne otvaraju vježbu bez ključeva.
     ctx.win.alert = (message) => { ctx.alert = message }
     ctx.click(ctx.find('button', 'Vježbaj greške'), 'greške')
     await tick()
