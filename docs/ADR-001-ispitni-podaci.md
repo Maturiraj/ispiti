@@ -66,20 +66,38 @@ Svaki predmet koristi **iste** rute — bez ad-hoc varijanti po predmetu:
 
 ### 5. Službena predaja (26. 12. 2026.)
 
-GET u načinu exam za sve planove vraća pitanja bez rješenja. U engleskom i sociologiji Standard i Pro koriste practice za vježbe, kartice i skupni dohvat s razradom. Način rada je dio ključa predmemorije. Besplatno vježbanje u engleskom
-i sociologiji obuhvaća prva tri pitanja. Provjera tih odgovora na poslužitelju
-ne vraća službena rješenja i ne ulazi u službeni rezultat. Razrada u vježbanju
-i analiza po temama dostupne su od Standarda. Pravo se provjerava u bazi.
+**Ispit.** GET u načinu `exam` na svim planovima vraća pitanja bez rješenja. Nakon potvrđene
+predaje učenik dobiva ocjenu, `scores` i `officialAnswers`: tekst službenog odgovora po
+zadatku, i za kratke odgovore i eseje koji se ne ocjenjuju automatski (`scores` je `null`).
+Sučelje navodi na koliko se zadataka ocjena odnosi. Razradu (`details`) dobivaju Standard i Pro.
 
-Nakon potvrđene predaje na ruti za ocjenjivanje prijavljeni učenik uz ocjenu i
-`scores` dobiva `officialAnswers`, tekst za prikaz po automatski ocijenjenom pitanju.
-Objašnjenja i postupci nisu dio tog polja. Pokusni predmeti s vlastitim verzioniranjem
-zadržavaju zaseban ugovor dok se ne objave.
+**Vježba.** Rješenja i objašnjenja nekog ispita otvaraju se u vježbi tek nakon što je učenik
+taj ispit prvi put predao. Uvjet provjerava poslužitelj pri svakom zahtjevu, iz zapisa koji je
+sam potvrdio; odgovor nosi `awaitingSubmission` dok uvjet nije ispunjen. Do tada:
 
-Usporedbe koriste prvu spremljenu ispitnu predaju po učeniku, predmetu i roku.
-Ponovna predaja prikazuje ocjenu novih odgovora kao vježbu, ne mijenja prvi rezultat ni percentil i ne dodjeljuje XP. Obavezan je jedinstven
-indeks na korisniku i identifikatoru pokušaja. Odgovori imaju zaglavlja
-`Cache-Control: private, no-store` i `Vary: Cookie`.
+- GET u načinu `practice` ne vraća nijedno rješenje (`keys: "none"`);
+- provjera jednog zadatka vraća samo točno ili netočno, jednom dnevno po zadatku;
+- rezultat vježbe ne sadrži službene odgovore, rubriku ni djelomične bodove, a dnevni budžet
+  vrijedi i za plaćene planove;
+- vježbe složene iz više ispita (kartice, dnevni izazov, vježba po temi, virtualni ispit,
+  greške) uzimaju zadatke samo iz predanih ispita.
+
+Ostala ograničenja plana i dalje vrijede: besplatno vježbanje obuhvaća prva tri pitanja i ne
+vraća rješenja. Način rada je dio ključa predmemorije, a predaja ispita odbacuje raniji
+odgovor za vježbu.
+
+**Službeni zapis.** Rezultat upisuje samo poslužitelj, servisnim ključem i uz `verified: true`.
+Jedinstveni indeks dopušta jedan takav ispit po učeniku, predmetu i roku. Ponovljen zahtjev
+iste predaje (isti `attemptId` i isti odgovori) vraća izvorni rezultat. Svaka druga predaja istog
+ispita ocjenjuje se kao vježba (`repeated`), bez novog zapisa i bez XP-a.
+
+**Percentil** čita samo potvrđene zapise s `source = 'ispit'`. Ispit bez računa dobiva ocjenu,
+ali se ne sprema, pa u percentil ne ulazi ni nakon kasnije prijave. Odgovor bez vlastitog
+zapisa ima `no-store`.
+
+Odgovori svih ruta imaju `Cache-Control: private, no-store` i `Vary: Cookie`. Potrebne su
+migracije `20260922000001`, `20260922010000` i `attempt_record` iz modula `server`.
+Hrvatski i matematika dobivaju ista pravila kad prijeđu na zajedničke rute (odjeljak 8).
 
 Sljedeće bilješke opisuju ranije faze. U slučaju razlike primjenjuje se odjeljak 5.
 

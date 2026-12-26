@@ -61,6 +61,8 @@ const FULL_EXAMS_SCREENS = ['stats', 'browse', 'errors', 'bookmarks', 'daily', '
 // na točne odgovore, a usput bi za svaki ulazak povlačio svih 70 ispita. Politika
 // ih je ionako svrstala u Standard (dizajn: "FREE KORISNIK GUBI FUNKCIJE …
 // preskočiti ih, NE pozvati s praznim ulazom"), pa su odsad ovdje.
+/** Vježbe složene iz više ispita: otvaraju se nakon prve predaje barem jednog. */
+const PRACTICE_POOL_SCREENS = ['daily', 'filter', 'virtual_exam', 'errors']
 const PAID_SCREENS = ['browse', 'vocab', 'bookmarks', 'errors', 'analytics', 'pdf_report', 'daily', 'filter', 'compare', 'virtual_exam']
 
 const PAID_SCREEN_COPY = {
@@ -168,7 +170,7 @@ function playSound(type) {
 // ── generateVirtualExam ──
 function generateVirtualExam(EXAMS) {
   const targets = { mc: 16, mat: 6, fb: 10, sa: 1 }
-  const allKeys = Object.keys(EXAMS)
+  const allKeys = Object.keys(unlockedExams(EXAMS))
   const usedIds = new Set()
   function pickType(type, count) {
     const pool = allKeys.flatMap(k => (EXAMS[k].qs || []).filter(q => q.type === type && !usedIds.has(q.id)).map(q => ({ ...q, _examKey: k })))
@@ -185,6 +187,11 @@ function generateVirtualExam(EXAMS) {
     .map((q, i) => ({ ...q, id: 'v' + i + '_' + (q.id ?? 'q') }))
   const key = 'virtual_' + Date.now()
   return { key, year: new Date().getFullYear(), season: 'virtualni', label: 'Virtualni ispit', razina: deriveRazina(qs, EXAMS), qs }
+}
+
+/** Ispiti čija su rješenja otvorena; vježbe se slažu samo od njihovih zadataka. */
+function unlockedExams(EXAMS) {
+  return Object.fromEntries(Object.entries(EXAMS || {}).filter(([, exam]) => hasFullKeys(exam)))
 }
 
 function AnalyticsPanel({ userData, defaultTab, onFilter, onFilterSession }) {
@@ -369,6 +376,14 @@ const SNAPSHOT_DEBOUNCE_MS = 400
 // iz kojeg se podižu početni odgovori i pozicija; 'resumeSeconds' je preostalo
 // vrijeme tekuće ispitne cjeline, već izračunato u roditelju (endsAt − now) da se
 // Date.now() ne zove tijekom rendera.
+/** Na koliko se zadataka ocjena odnosi, kad dio ispita traži ručnu provjeru. */
+function GradedNote({ scores }) {
+  const all = Object.values(scores)
+  const graded = all.filter(v => typeof v === 'boolean').length
+  if (graded === all.length) return null
+  return <p>Ocjena se odnosi na {graded} od {all.length} zadataka. Ostale odgovore usporedi sa službenima.</p>
+}
+
 export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit, onDone, userAccess, isPro, examLookup, soundOn, onBookmarkChange, resume = null, resumeSeconds = null }) {
   const qs = useMemo(() => exam?.qs || [], [exam])
   // NAČIN RADA JE DIO KLJUČA: bez njega vježbanje (u kojem „Provjeri“ pokazuje
@@ -416,6 +431,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
   // Prekidač iz ADR-a: ima li payload ijedan ključ. Bez njega nema ni "Provjeri"
   // ni AnswerHelpera ni previewScorea — gumb koji tiho ne radi ništa gori je od
   // gumba kojeg nema, a preview bi tvrdio "0 od 3 točno" i kad su sva tri točna.
+  // Povratna informacija s poslužitelja u vježbi bez ključeva: qid → tekst.
+  const [feedback, setFeedback] = useState({})
   const hasKeys = useMemo(() => qs.some(x => x && x.sol), [qs])
   // `hasKeys` je dovoljan za "Provjeri"/AnswerHelper: free vježbanje dobiva ključ
   // za prvih FREE_LIMIT pitanja, a dalje od njih paywall ionako ne pušta.
@@ -625,7 +642,6 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
     else goToBlock(bIdx + 1)
   }
 
-  const [feedback, setFeedback] = useState({})
   async function checkAnswer() {
     if (!hasKeys && !examMode) {
       try {
@@ -633,7 +649,8 @@ export function ExamPlayScreen({ exam, examMode, timedMode, examContext, onExit,
         const id = q.id
       const ok = result.scores[id]
       const text = [ok == null ? 'Ručna provjera' : ok ? 'Točno' : 'Netočno',
-        result.officialAnswers?.[id], result.details?.[id]?.exp].filter(v => typeof v === 'string').join(' · ')
+        result.officialAnswers?.[id], result.details?.[id]?.exp,
+        result.awaitingSubmission && 'Rješenje se otvara nakon prve predaje ovog ispita.'].filter(v => typeof v === 'string').join(' · ')
       setFeedback(prev => ({ ...prev, [id]: text }))
       } catch (error) { showToast(gradeErrorMessage(error)) }
       return
@@ -989,6 +1006,7 @@ function ExamSession({ user, isPro, isPaid }) {
   const [showGuide, setShowGuide] = useState(false)
 
   const examLookup = useMemo(() => ({ ...examsMap, ...extraExams }), [examsMap, extraExams])
+  const practiceMap = useMemo(() => unlockedExams(examsMap), [examsMap])
 
   // Kad je ispit ocijenio poslužitelj, Results i sve razrade gledaju njegovu
   // mapu točno/netočno; bez nje (virtualne sesije) vrijedi lokalni `chk`.
@@ -1072,7 +1090,14 @@ function ExamSession({ user, isPro, isPaid }) {
       navigate('locked')
       return
     }
-    ensureAllExams(then || (() => navigate(target)))
+    ensureAllExams(map => {
+      if (PRACTICE_POOL_SCREENS.includes(target) && !Object.keys(unlockedExams(map)).length) {
+        navigate('practice_locked')
+        return
+      }
+      if (then) then(map)
+      else navigate(target)
+    })
   }
 
   // Skupni dohvat cijele banke (70 zahtjeva) ima smisla samo za tier koji smije
@@ -1583,6 +1608,7 @@ function ExamSession({ user, isPro, isPaid }) {
             {official?.key === selectedExam.key && official && (
               <details style={{ padding: 16 }}>
                 <summary>Službeni odgovori</summary>
+                {examScores && <GradedNote scores={examScores} />}
                 {selectedExam.qs.map((q,i) => official.values[q.id] &&
                   <p key={q.id}>{i+1}. {official.values[q.id]}</p>)}
               </details>
@@ -1665,17 +1691,28 @@ function ExamSession({ user, isPro, isPaid }) {
                 navigate('exam')
               }}
               onBack={goBack}
-              examsMap={examsMap}
+              examsMap={practiceMap}
               topicLabels={TOPIC_LABELS}
               fisherYates={fisherYates}
             />
           )
         
+        case 'practice_locked':
+          return (
+            <div className="eng-sim"><div className="sim-card" style={{ textAlign: 'center' }}>
+              <h2 style={{ fontSize: 16, marginBottom: 8 }}>Prvo predaj jedan ispit</h2>
+              <p style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 20 }}>Ova se vježba slaže od zadataka iz ispita koje si već predao/la.</p>
+              <button className="btn btn-g" onClick={goBack}>← Natrag</button>
+            </div></div>
+          )
+
         case 'bookmarks':
           return (
             <BookmarksScreen 
               onBack={goBack}
-              onStartSession={ve => {
+              onStartSession={session => {
+                const ve = { ...session, qs: session.qs.filter(q => q.sol) }
+                if (!ve.qs.length) { navigate('practice_locked'); return }
                 setExtraExams(prev => ({ ...prev, [ve.key]: ve }))
                 setSelectedExamKey(ve.key)
                 setExamMode(false)
@@ -1693,7 +1730,7 @@ function ExamSession({ user, isPro, isPaid }) {
           return (
             <DailyChallengeScreen
               userData={userData}
-              examsMap={examLookup}
+              examsMap={practiceMap}
               userAccess={userAccess}
               onBack={goBack}
               onDone={result => onExamDone(result, { navigateTo: 'home' })}
@@ -1721,7 +1758,7 @@ function ExamSession({ user, isPro, isPaid }) {
         }
 
         case 'vocab':
-          return <VocabScreen userData={userData} onBack={goBack} examsMap={examLookup} />
+          return <VocabScreen userData={userData} onBack={goBack} examsMap={practiceMap} />
 
         case 'compare':
           return <CompareScreen userData={userData} onBack={goBack} examsMap={examLookup} />
@@ -1737,7 +1774,7 @@ function ExamSession({ user, isPro, isPaid }) {
             <TopicFilterScreen
               userData={userData}
               onBack={goBack}
-              examsMap={examsMap}
+              examsMap={practiceMap}
               onStartExam={({ qs, label, isFiltered }) => {
                 const key = 'filter_session_' + Date.now()
                 const fExam = { key, year: new Date().getFullYear(), season: 'filter', label, razina: deriveRazina(qs, examsMap), qs }

@@ -317,6 +317,8 @@ export default function SociologijaClient() {
 
       try {
         const result = await request;
+        // Prva predaja otvara rješenja za vježbu, pa se njezin raniji odgovor odbacuje.
+        if (body.examMode) cache.delete(`${examKey}|practice`);
         post({ type: "DISCERE_GRADE", attemptId, examKey, result });
       } catch (err) {
         post({

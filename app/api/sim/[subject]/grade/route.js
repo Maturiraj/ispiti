@@ -1,7 +1,9 @@
 import { officialAnswers } from '@/lib/exam-secrets/official'
+import { officialResult } from '@/lib/exam-secrets/official-result'
 import { createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { getUserTier } from '@/lib/billing/subscriptions'
 import { normalizeTier, isPaidTier } from '@/lib/billing/getEffectiveTier'
 import { checkRateLimit, consumeRateLimitSlots } from '@/lib/rate-limit'
@@ -208,6 +210,7 @@ async function findPriorAttempt(db, userId, subject, examKey, attemptId) {
     .eq('subject', subject)
     .eq('exam_key', examKey)
     .eq('attempt_id', attemptId)
+    .eq('verified', true)
     .maybeSingle()
 
   if (error) {
@@ -275,6 +278,26 @@ async function insertProgress(db, row, extraColumns = []) {
   return insertProgress(db, withoutAttemptId, extraColumns)
 }
 
+async function saveVerified(row, extraColumns) {
+  try {
+    return await insertProgress(createAdminClient(), row, extraColumns)
+  } catch (error) {
+    console.error('[sim/grade] upis potvrđenog rezultata nije uspio.', error)
+    return { message: 'upis nije uspio' }
+  }
+}
+
+/** Je li ova predaja (isti attemptId i odgovori) već zaprimljena. Samo čita. */
+async function wasSubmitted(userId, replayKey) {
+  try {
+    const { data, error } = await createAdminClient().from('ai_rate_limit').select('route')
+      .eq('user_id', userId).eq('route', replayKey).maybeSingle()
+    return !error && !!data
+  } catch {
+    return false
+  }
+}
+
 /* ── ocjenjivanje ──────────────────────────────────────────────────────────── */
 
 function clampPct(value) {
@@ -312,6 +335,7 @@ function buildBody(result, paid) {
     body.repeated = true
     body.xpGain = 0
   }
+  if (result.awaitingSubmission) body.awaitingSubmission = true
   if (paid && result.details) body.details = result.details
   if (result.officialAnswers) body.officialAnswers = result.officialAnswers
   // Bodovi po pitanju (canonical: { earned, possible }). Predmet koji ih nema
@@ -597,6 +621,24 @@ export async function POST(request, { params } = {}) {
     )]))
   }
 
+  // Rješenja se u vježbi otvaraju tek nakon prve predaje tog ispita. Službeni
+  // zapis se čita iz baze pri svakom zahtjevu; klijent o tome ne odlučuje.
+  const official = await officialResult(supabase, user.id, subject, examKey, 'answers')
+  if (official.error) return fail('Predaja nije potvrđena.', 503)
+  const unlocked = !!official.data
+
+  /** Rezultat vježbe: bez rješenja i djelomičnih bodova dok ispit nije predan. */
+  function preparePractice(result, secrets, ids) {
+    if (unlocked) {
+      if (paid) attachReview(result, secrets, ids)
+      return result
+    }
+    delete result.review
+    if (isPlainObject(result.points)) result.points = manualOnlyPoints(result)
+    if (paid) result.awaitingSubmission = true
+    return result
+  }
+
   // Jedan službeni redak po ispitu. Jedinstveni indeks vrijedi i između
   // instanci. Dvotočka je izvan skupa dopuštenih klijentskih identifikatora.
   const officialId = 'exam:' + subject + ':' + examKey
@@ -606,33 +648,42 @@ export async function POST(request, { params } = {}) {
     if (limit.limited) return fail('Pričekaj prije sljedeće provjere.', 429)
     const preview = paid ? publicQs.filter(q => Object.hasOwn(answers, q.id)) : publicQs.slice(0, FREE_LIMIT)
     if (paid && preview.length !== 1) return fail('Predaj jedan odgovor.', 400)
+    // Dok rješenja nisu otvorena, uzastopne provjere istog zadatka otkrile bi ga.
+    if (paid && !unlocked) {
+      const once = await checkRateLimit(user.id, `sim-check:${subject}:${examKey}:${preview[0].id}`, DAY_MS)
+      if (once.limited) return fail('Ovaj zadatak možeš ponovno provjeriti nakon predaje ispita.', 429)
+    }
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Provjera nije dostupna.', 503)
     const result = await adapter.score(preview, secrets, answers)
-    if (paid) attachReview(result, secrets, [preview[0].id])
+    if (paid) preparePractice(result, secrets, [preview[0].id])
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
   }
 
-  let prior
-  if (examMode) {
-    const first = await supabase.from('sim_progress').select('answers, exam_mode')
-      .eq('user_id', user.id).eq('subject', subject).eq('exam_key', examKey)
-      .eq('exam_mode', true).order('created_at').order('id').limit(1).maybeSingle()
-    if (first.error) return fail('Predaja nije potvrđena.', 503)
-    prior = first.data
-  } else {
-    prior = await findPriorAttempt(supabase, user.id, subject, examKey, attemptId)
+  // Otisak predaje: isti attemptId s istim odgovorima na bilo kojoj instanci.
+  const replayKey = `sim-grade-attempt:${subject}:${examKey}:${attemptId}:${answersFingerprint(answers)}`
+
+  /**
+   * Odgovor kad službeni zapis već postoji. Ponovljen zahtjev iste predaje (npr.
+   * nakon prekida mreže) vraća izvorni rezultat; sve ostalo je vježba bez novog
+   * službenog retka.
+   */
+  async function gradeAfterOfficial(savedAnswers, secrets) {
+    const result = await adapter.score(publicQs, secrets, answers)
+    const same = answersFingerprint(savedAnswers ?? {}) === answersFingerprint(answers)
+    if (!same || !(await wasSubmitted(user.id, replayKey))) result.repeated = true
+    attachReview(result, secrets)
+    writeAttemptCache(cacheKey, result)
+    return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
   }
+
+  const prior = examMode ? official.data
+    : await findPriorAttempt(supabase, user.id, subject, examKey, attemptId)
   if (prior) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    // Ponovni ispit ocjenjuje se kao vježba, bez novog službenog retka.
-    const replay = await adapter.score(publicQs, secrets, examMode ? answers : prior.answers ?? {})
-    if (examMode) {
-      replay.repeated = true
-      attachReview(replay, secrets)
-    }
-    writeAttemptCache(cacheKey, replay)
+    if (examMode) return gradeAfterOfficial(prior.answers, secrets)
+    const replay = preparePractice(await adapter.score(publicQs, secrets, prior.answers ?? {}), secrets)
     return NextResponse.json(buildBody(replay, paid), { headers: HEADERS })
   }
 
@@ -653,30 +704,29 @@ export async function POST(request, { params } = {}) {
     )
   }
 
-  // Otisak pokušaja: isti attemptId s istim odgovorima na bilo kojoj instanci.
+  // Otisak vrijedi kroz instance.
   // Prvi poziv koji je prošao razmak "zauzme" ga (RPC je atomičan), pa ga svaki
   // sljedeći prepozna kao ponavljanje — mrežni retry tako ne stvara drugi redak
   // ni na drugoj instanci (gdje in-memory keš ne pomaže) i ne troši mjesto u
   // budžetu. Rezultat je čista funkcija (ispit, odgovori), pa ponavljanje ne
   // otkriva nijedan novi bit.
-  const replayKey = `sim-grade-attempt:${subject}:${examKey}:${attemptId}:${answersFingerprint(answers)}`
   const replay = await checkRateLimit(user.id, replayKey, DAY_MS)
-  if (replay.limited && !examMode) {
+  // Dok rješenja nisu otvorena, ni ponavljanje ne zaobilazi dnevni budžet.
+  if (replay.limited && !examMode && unlocked) {
     const secrets = await loadSecretsOrFail()
     if (!secrets) return fail('Ispit se trenutačno ne može ocijeniti.', 500)
-    const result = await adapter.score(publicQs, secrets, answers)
-    writeAttemptCache(cacheKey, result)
+    const result = preparePractice(await adapter.score(publicQs, secrets, answers), secrets)
     // Bez upisa: redak je upisao prvi poziv (ili ga je odbio budžet, pa ga ovaj
     // ponovljeni pokušaj ne smije stvoriti mimo budžeta).
     return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
   }
 
-  // ODLUKA VLASNIKA (3): budžet je zaštita od oraclea, a oracle postoji samo za
-  // free korisnika. Plaćeni tier iste ključeve dobiva u pregledniku (keys:'full'),
-  // pa mu ova ruta ne otkriva ništa novo — budžet bi mu samo pojeo legitimne
-  // pokušaje i, još gore, ostavio pokušaj bez retka u sim_progress. Razmak od
-  // 60 s ostaje za sve: on je zaštita od dvostrukog klika, ne od napada.
-  const budget = paid ? { ok: true } : await consumeBudgetSlot(user.id, subject, examKey, examMode)
+  // Budžet je zaštita od pogađanja rješenja. Ne treba onome tko ih smije vidjeti
+  // (plaćeni plan nakon prve predaje) ni za prvu predaju plaćenog plana, koja je
+  // jedna; vježba prije predaje troši ga na svim planovima.
+  const budget = paid && (examMode || unlocked)
+    ? { ok: true }
+    : await consumeBudgetSlot(user.id, subject, examKey, examMode)
   if (!budget.ok) {
     return fail(
       examMode
@@ -695,21 +745,21 @@ export async function POST(request, { params } = {}) {
   // engleski i sociologija upisuju isti redak kao i prije.
   const extras = progressExtras(result)
 
-  const insertError = await insertProgress(supabase, buildProgressRow(submission, exam, result, extras), Object.keys(extras))
+  // Potvrđeni zapis smije upisati samo poslužitelj, pa ide servisnim ključem.
+  const row = { ...buildProgressRow(submission, exam, result, extras), source: 'ispit', verified: true }
+  const insertError = await saveVerified(row, Object.keys(extras))
   if (insertError && examMode) {
     if (insertError.code === UNIQUE_VIOLATION) {
-      const first = await findPriorAttempt(supabase, user.id, subject, examKey, officialId)
-      if (first?.exam_mode) {
-        const saved = await adapter.score(publicQs, secrets, answers)
-        saved.repeated = true
-        attachReview(saved, secrets)
-        return NextResponse.json(buildBody(saved, paid), { headers: HEADERS })
-      }
+      // Istodobna predaja već je upisala službeni rezultat.
+      const first = await officialResult(supabase, user.id, subject, examKey, 'answers')
+      if (first.data) return gradeAfterOfficial(first.data.answers, secrets)
     }
     return fail('Predaja nije potvrđena. Pokušaj ponovno.', 503)
   }
-  if (examMode || paid) attachReview(result, secrets)
+  if (examMode) {
+    attachReview(result, secrets)
+    writeAttemptCache(cacheKey, result)
+  } else preparePractice(result, secrets)
 
-  writeAttemptCache(cacheKey, result)
   return NextResponse.json(buildBody(result, paid), { headers: HEADERS })
 }
