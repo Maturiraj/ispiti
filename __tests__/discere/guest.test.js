@@ -39,8 +39,9 @@ it.each(['eng','soc','hrv','mat'])('gost %s rješava samo odabrani ispit bez spr
   const res = await post(key)
   expect(res.status).toBe(200)
   const body = await res.json()
-  expect(Object.keys(body.officialAnswers).length).toBeGreaterThan(0)
-  expect(body).not.toHaveProperty('topicBreakdown')
+  // Ništa po zadatku: ni točno/netočno, ni službeni odgovor.
+  expect(Object.keys(body).sort()).toEqual(['cor','grade','pct','total'])
+  expect(body.total).toBeGreaterThan(0)
   for(const season of ['jesen','ljeto']) {
     const other = rows.find(row=>row.key!==key && row.season===season)
     expect((await get(other.key)).status).toBe(401)
@@ -69,17 +70,6 @@ it('gostov rezultat ne mijenja percentil, ni nakon prijave', async () => {
   expect(db.inserts).toHaveLength(0)
   expect(await percentile('u5')).toEqual(before)
   expect(await percentile('novi-racun')).toEqual({n:10,percentile:null})
-})
-
-it('gost dobiva službeni odgovor i za zadatke koji ne ulaze u ocjenu', async () => {
-  const subject = 'soc'
-  const key = latestSummer(await catalog(subject))
-  const res = await POST(new Request('https://localhost',{method:'POST',headers:{'x-real-ip':'rucno-'+subject},
-    body:JSON.stringify({examKey:key,answers:{},examMode:true,guest:true,attemptId:'guest-rucno'})}),{params:{subject}})
-  const {scores,officialAnswers} = await res.json()
-  const manual = Object.keys(scores).filter(id=>scores[id]===null)
-  expect(manual.length).toBeGreaterThan(0)
-  expect(manual.some(id=>officialAnswers[id])).toBe(true)
 })
 
 it('istekla sesija nije gost: odgovor je 401, bez ocjene i rješenja', async () => {

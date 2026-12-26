@@ -45,7 +45,6 @@ export default function GuestExam({subject,examKey,figures,login}) {
   const q = questions[index]
   const math = subject === 'mat'
   const display = text => math && text ? renderQText(text) : text
-  const graded = questions.filter(task => typeof result?.scores[task.id] === 'boolean').length
   const empty = questions.filter(task => !answerText(answers[task.id])).length
   async function send(submit) {
     if (submit && empty && !window.confirm('Broj neodgovorenih pitanja: '+empty+'. Želiš li svejedno predati ispit?')) return
@@ -75,15 +74,9 @@ export default function GuestExam({subject,examKey,figures,login}) {
     {error && <p role="alert">{error}</p>}
     {result ? <>
       <h2>{result.pct}% · Ocjena {result.grade}</h2>
-      <p>Rezultat se ne sprema. Besplatan račun omogućuje praćenje napretka na sljedećim ispitima.</p>
+      <p>Točno {result.cor} od {result.total} automatski ocijenjenih zadataka. Rezultat se ne sprema i ne ulazi u usporedbu s drugima.</p>
+      <p>Uz besplatan račun nakon predaje vidiš točne i netočne zadatke, službene odgovore i svoj napredak.</p>
       <a href={login}>Otvori besplatan račun →</a>
-      <h3>Službeni odgovori</h3>
-      {graded < questions.length && <p>Ocjena se odnosi na {graded} od {questions.length} zadataka. Ostale odgovore usporedi sa službenima.</p>}
-      {questions.map((task,i)=><p key={task.id}>
-        {i+1}. {result.scores[task.id] == null ? 'Ručna provjera' : result.scores[task.id] ? 'Točno' : 'Netočno'}
-        <br />Tvoj odgovor · {display(answerText(answers[task.id])) || 'Bez odgovora'}
-        {result.officialAnswers[task.id] && <><br />Službeni odgovor · {display(result.officialAnswers[task.id])}</>}
-      </p>)}
     </> : !q ? <button disabled={busy} onClick={()=>send(false)}>Pokreni ispit</button> :
       <fieldset disabled={busy} key={q.id}>
         <legend>Pitanje {index+1} od {questions.length}</legend>
