@@ -155,6 +155,18 @@ describe('GET /api/sim/soc/exam/[examKey]', () => {
     expect(payload.qs.every(q => !q.sol && !q.exp)).toBe(true)
   })
 
+  it.each(['starter', 'pro'])('%s dobiva razradu za kartice i greške samo u vježbanju', async tier => {
+    mocks.getUserTier.mockResolvedValue(tier)
+    const { GET } = await loadRoutes()
+    const load = async mode => (await GET(...getRequest(PAID_EXAM, mode))).json()
+    const practice = await load('practice')
+    expect(practice.keys).toBe('full')
+    expect(practice.qs.some(q => q.sol && q.exp)).toBe(true)
+    const exam = await load('exam')
+    expect(exam.keys).toBe('none')
+    expect(exam.qs.every(q => !q.sol && !q.exp)).toBe(true)
+  })
+
   it('plaćeni korisnik također predaje prije prikaza odgovora', async () => {
     mocks.getUserTier.mockResolvedValue('standard')
     const { GET } = await loadRoutes()

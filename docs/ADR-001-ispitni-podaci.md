@@ -66,7 +66,7 @@ Svaki predmet koristi **iste** rute — bez ad-hoc varijanti po predmetu:
 
 ### 5. Službena predaja (26. 12. 2026.)
 
-GET za sve planove i oba načina vraća pitanja bez rješenja. U vježbanju od Standarda pojedinačna provjera vraća razradu samo predanog pitanja. Besplatno vježbanje u engleskom
+GET u načinu exam za sve planove vraća pitanja bez rješenja. U engleskom i sociologiji Standard i Pro koriste practice za vježbe, kartice i skupni dohvat s razradom. Način rada je dio ključa predmemorije. Besplatno vježbanje u engleskom
 i sociologiji obuhvaća prva tri pitanja. Provjera tih odgovora na poslužitelju
 ne vraća službena rješenja i ne ulazi u službeni rezultat. Razrada u vježbanju
 i analiza po temama dostupne su od Standarda. Pravo se provjerava u bazi.
@@ -77,7 +77,7 @@ Objašnjenja i postupci nisu dio tog polja. Pokusni predmeti s vlastitim verzion
 zadržavaju zaseban ugovor dok se ne objave.
 
 Usporedbe koriste prvu spremljenu ispitnu predaju po učeniku, predmetu i roku.
-Ponovna predaja prikazuje taj rezultat i ne dodjeljuje XP. Obavezan je jedinstven
+Ponovna predaja prikazuje ocjenu novih odgovora kao vježbu, ne mijenja prvi rezultat ni percentil i ne dodjeljuje XP. Obavezan je jedinstven
 indeks na korisniku i identifikatoru pokušaja. Odgovori imaju zaglavlja
 `Cache-Control: private, no-store` i `Vary: Cookie`.
 

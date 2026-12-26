@@ -1363,11 +1363,11 @@ export default function EngleskiSimulator() {
   // istekle sesije ostao bez razrade po temama i bez praćenja grešaka.
   function onExamDone(result, { navigateTo = 'results', exams = null } = {}) {
     const lookup = exams ? { ...examLookup, ...exams } : examLookup
-    setExamAnswers(result.originalAnswers || result.answers || {})
+    setExamAnswers(result.answers || {})
     setQTimes(result.qTimes || {})
     // Ocjenu je dao poslužitelj → njegova mapa točno/netočno vrijedi svugdje
     // gdje se prije zvao `chk`. Bez nje (virtualne sesije) ostaje lokalni put.
-    setOfficial(result.officialAnswers ? { details: result.details, repeated: result.repeated, key: result.examKey, values: result.officialAnswers } : null)
+    setOfficial(result.officialAnswers ? { grade: result.grade, pct: result.pct, details: result.details, repeated: result.repeated, key: result.examKey, values: result.officialAnswers } : null)
     setExamScores(result.scores || null)
     const chkFn = result.scores ? scoreLookup(result.scores) : chk
     // Sesija je gotova — nema više što nastaviti. Briše se SAMO zapis ovog
@@ -1573,9 +1573,10 @@ export default function EngleskiSimulator() {
           )
           return (
             <>
+            {official?.key === selectedExam.key && official?.repeated && <p role="status">Vježba · Ocjena {official.grade} · {official.pct} %. Prvi službeni rezultat i percentil ostaju isti. Bez dodatnog XP-a.</p>}
             {official?.key === selectedExam.key && official && (
               <details style={{ padding: 16 }}>
-                <summary>{official.repeated ? 'Prva službena predaja · odgovori' : 'Službeni odgovori'}</summary>
+                <summary>Službeni odgovori</summary>
                 {selectedExam.qs.map((q,i) => official.values[q.id] &&
                   <p key={q.id}>{i+1}. {official.values[q.id]}</p>)}
               </details>

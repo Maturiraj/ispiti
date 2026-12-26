@@ -922,11 +922,11 @@ function socOnExams(d){
   const payload=d&&d.exam;
   const ex=socIngestExam(payload);
   if(!ex)return;
-  // Skupni dohvat ide s mode="exam" (roditeljev BULK_MODE) i stiže nezatražen,
-  // pa se način rada bilježi iz zahtjeva kad on postoji, inače kao "exam".
+  // Skupni dohvat nije zamjena za pojedinačni ispit.
   const examWait=socExamWaiters.get(ex.key+"|exam");
   const practiceWait=socExamWaiters.get(ex.key+"|practice");
-  const mode=practiceWait&&!examWait?"practice":"exam";
+  const mode=d.mode||(practiceWait&&!examWait?"practice":"exam");
+  if(mode==="exam")socBulkLoaded=false;
   SOC_EXAM_MODE_BY_KEY.set(ex.key,mode);
   socSettle(socExamWaiters,ex.key+"|"+mode,function(w){w.resolve(ex);});
 }
@@ -4876,7 +4876,8 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
         manQ.length>0&&e("div",{style:{fontSize:11.5,color:"var(--muted)",marginTop:8}},
           "Sivo su pitanja koja se ne ocjenjuju automatski (kratki odgovori i eseji).")
       ),
-      score?.officialAnswers&&e("details",null,e("summary",null,score.repeated?"Prva službena predaja · odgovori":"Službeni odgovori"),
+      score?.repeated&&e("p",{role:"status"},"Vježba · Ocjena "+score.grade+" · "+score.pct+" %. Prvi službeni rezultat i percentil ostaju isti. Bez dodatnog XP-a."),
+      score?.officialAnswers&&e("details",null,e("summary",null,"Službeni odgovori"),
         exam.qs.map((q,i)=>score.officialAnswers[q.id]&&e("p",{key:q.id},(i+1)+". "+score.officialAnswers[q.id]))),
       !locked&&wrongAutoQ.length>0&&e("div",{style:{marginBottom:22}},
         e("div",{style:{fontSize:11,fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",color:"var(--muted)",marginBottom:10}},"Pogrešni odgovori ("+wrongAutoQ.length+")"),
@@ -5246,7 +5247,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
     doneCalledRef.current=true;
     socClearDraft(draftKey);
     const scoreMap=(result.scores&&typeof result.scores==="object")?result.scores:{};
-    if(result.repeated){setAnswers(result.originalAnswers||{});return;}
+    if(result.repeated)return;
     if(onDone)onDone({
       pct:result.pct,grade:result.grade,cor:result.cor,total:result.total,
       examKey:exam.key,examLabel:exam.year+". "+exam.label,

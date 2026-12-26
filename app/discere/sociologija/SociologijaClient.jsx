@@ -69,11 +69,9 @@ const GRADE_TIMEOUT_MS = 30000;
  */
 const BULK_CONCURRENCY = 6;
 
-/**
- * Način rada pri skupnom dohvatu. Namjerno 'exam', dakle najuži mogući payload:
- * skupni dohvat povlači SVE ispite banke, a korisnik nijedan nije otvorio.
- */
-const BULK_MODE = "exam";
+// Skupni dohvat koriste vježbe. Pojedinačni ispit uvijek traži vlastiti način.
+const BULK_MODE = 'practice'
+
 
 function normalizeMode(mode) {
   return mode === "practice" ? "practice" : "exam";
@@ -200,7 +198,7 @@ export default function SociologijaClient() {
           try {
             const exam = await loadExam(key, BULK_MODE);
             delivered += 1;
-            post({ type: "DISCERE_EXAMS", key, exam });
+            post({ type: "DISCERE_EXAMS", key, mode: BULK_MODE, exam });
           } catch {
             // Namjerno progutano: ekran se otvara s onim što je stiglo. Koliko
             // ih je stiglo javlja DISCERE_EXAMS_DONE, pa engine razlikuje
@@ -235,7 +233,7 @@ export default function SociologijaClient() {
 
       try {
         const exam = await loadExam(key, mode);
-        post({ type: "DISCERE_EXAMS", key, exam });
+        post({ type: "DISCERE_EXAMS", key, mode, exam });
       } catch (err) {
         post({
           type: "DISCERE_EXAM_ERROR",
