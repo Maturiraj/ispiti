@@ -656,12 +656,15 @@ export async function POST(request, { params } = {}) {
     const preview = single ? available.filter(q => Object.hasOwn(answers, q.id)) : available
     if (single && preview.length !== 1) return fail('Predaj jedan odgovor.', 400)
     // Dok rješenja nisu otvorena, uzastopne provjere istog zadatka otkrile bi ga.
-    if (!unlocked && !single) {
+    // Ponovljen zahtjev istih odgovora ne troši novo mjesto.
+    const previewKey = `sim-grade-attempt:${subject}:${examKey}:${attemptId}:${answersFingerprint(answers)}`
+    if (!unlocked && !single && !(await wasSubmitted(user.id, previewKey))) {
       const budget = await consumeBudgetSlot(user.id, subject, examKey, false)
       if (!budget.ok) {
         return fail('Iskorišten je dnevni broj vježbanja za ovaj ispit. Pokušaj ponovno sutra.', 429,
           { 'Retry-After': String(budget.retryAfterSec) })
       }
+      await checkRateLimit(user.id, previewKey, DAY_MS)
     }
     if (!unlocked && single) {
       const once = await checkRateLimit(user.id, `sim-check:${subject}:${examKey}:${preview[0].id}`, DAY_MS)

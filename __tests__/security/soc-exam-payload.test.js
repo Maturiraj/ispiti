@@ -312,7 +312,9 @@ describe('POST /api/sim/soc/grade', () => {
       rateLimitSeen.delete('u1|sim-preview:soc')
       return POST(...postRequest({ examKey: PAID_EXAM, answers: { [publicExam.qs[0].id]: answer }, examMode: false, attemptId: 'soc-besplatno-1' }))
     }
-    for (const answer of ['A', 'B', 'C']) expect((await practise(answer)).status).toBe(200)
+    // Ponovljen zahtjev nakon prekida mreže ne troši novi pokušaj.
+    for (const answer of ['A', 'A', 'B', 'C']) expect((await practise(answer)).status).toBe(200)
+    expect((await practise('D')).status).toBe(429)
     expect((await practise('D')).status).toBe(429)
   })
 

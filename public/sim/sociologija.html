@@ -5231,7 +5231,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
     return map;
   }
   function localAggregate(){
-    const autoQ2=QSX.filter(x=>x.type!=="sa"&&x.type!=="es");
+    const autoQ2=QSX.filter(x=>x.type!=="sa"&&x.type!=="es"&&chk(x,answers[x.id])!==null);
     let cor2=0;autoQ2.forEach(x=>{if(chk(x,answers[x.id])===true)cor2++;});
     const pct2=autoQ2.length?Math.round(cor2/autoQ2.length*100):0;
     return {pct:pct2,grade:grade(pct2),cor:cor2,total:autoQ2.length,bodovi:null,
