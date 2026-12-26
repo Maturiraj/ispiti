@@ -193,6 +193,28 @@ Ključ u toj datoteci nikad nije zatečeno stanje nego kvar generatora (grupa A6
 Implementacija: `scanPublicExamPayloads` u `scripts/security/exam-secret-scan.mjs`; CLI i
 `runScan` pada na svaki pogodak.
 
+### 6a. Autorski kvizovi u skriptama
+
+Kviz u skripti namjerno nosi rješenje i ide u preglednik. Predmet ga označava datotekom
+`app/skripte/data/<predmet>/autorski.json`:
+
+```json
+{ "autorski": true, "opseg": ["poglavlja"] }
+```
+
+`opseg` navodi mape ili datoteke unutar iste mape predmeta. Samo se one ne broje u sloju B;
+sve ostalo, i svaka skripta bez oznake, broji se kao i dosad. Baseline se ne mijenja.
+Neispravna oznaka ruši provjeru.
+
+Oznaka ne propušta službeni sadržaj. `__tests__/ispiti/autorski-kvizovi.test.js` uspoređuje
+svaku označenu datoteku sa svim službenim ispitima u aplikaciji i pada na preneseno pitanje,
+razradu ili niz odgovora. Ispis navodi samo datoteku i predmet. Novi uvezeni predmet ulazi u
+usporedbu sam.
+
+Usporedba ne prepoznaje prepričan zadatak, vrlo kratko pitanje bez ponuđenih odgovora ni
+zadatak predmeta čiji ispiti još nisu u aplikaciji. Za te predmete izvornost potvrđuje pregled
+nastavnika.
+
 ### 7. Regeneracijski lanci
 
 Ako predmet ima regeneracijski lanac (`colocate-svg.mjs`, `build-engine.mjs`, sociološki
