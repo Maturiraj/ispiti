@@ -354,12 +354,12 @@ describe('soc engine — rješenja u vježbi tek nakon prve predaje', () => {
     expect(ctx.text()).not.toContain('Prvo predaj jedan ispit')
   })
 
-  async function openPractice(ctx) {
+  async function openPractice(ctx, card = 'Vjež') {
     await start(ctx, PRO)
     await openExamRow(ctx)
     ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'exam', exam: envelope({ withKeys: false }) })
     await tick()
-    ctx.click(ctx.find('.mode-card', 'Vjež'), 'vježbanje')
+    ctx.click(ctx.find('.mode-card', card), 'vježbanje')
     await tick()
     ctx.toFrame({ type: 'DISCERE_EXAMS', key: EXAM_KEY, mode: 'practice', exam: envelope({ withKeys: false, awaitingSubmission: true }) })
     await tick()
@@ -388,6 +388,21 @@ describe('soc engine — rješenja u vježbi tek nakon prve predaje', () => {
     ctx.toFrame({ type: 'DISCERE_GRADE_ERROR', attemptId: submit.attemptId, status: 422, error: 'Odgovori na sve zadatke.' })
     await tick()
     expect(ctx.alert).toBe('Odgovori na sve zadatke.')
+    expect(ctx.find('button', 'Predaj')).toBeTruthy()
+  })
+
+  it('istek vremena uz nepotpune odgovore predaje jednom i ostavlja učenika na zadacima', async () => {
+    const draft = JSON.stringify({ at: Date.now(), answers: { [publicExam.qs[0].id]: 'A' }, qTimes: {}, cur: 0, deadline: Date.now() - 1000, attemptId: null })
+    const ctx = boot({ storage: { [`disc_soc_exam_${EXAM_KEY}_practice_timed`]: draft } })
+    let alerts = 0
+    ctx.win.alert = () => { alerts += 1 }
+    await openPractice(ctx, 'Vježbanje s timerom')
+    const submits = ctx.of('DISCERE_SUBMIT')
+    expect(submits).toHaveLength(1)
+    ctx.toFrame({ type: 'DISCERE_GRADE_ERROR', attemptId: submits[0].attemptId, status: 422, error: 'Odgovori na sve zadatke.' })
+    await tick(150)
+    expect(ctx.of('DISCERE_SUBMIT')).toHaveLength(1)
+    expect(alerts).toBe(1)
     expect(ctx.find('button', 'Predaj')).toBeTruthy()
   })
 

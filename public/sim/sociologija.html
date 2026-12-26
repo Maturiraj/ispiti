@@ -4772,6 +4772,7 @@ function Results({exam,answers,onBack,userData,qTimes={},conf={},examMode=false,
     e("h2",null,"Vježba je završena"),
     Number.isFinite(score.pct)&&e("p",{style:{fontSize:18,fontWeight:700}},score.pct+" % · Ocjena "+score.grade+" · Točno "+score.cor+" od "+score.total),
     e("p",{style:{color:"var(--muted)",margin:"12px 0 20px"}},(Number.isFinite(score.pct)?"Rješenja i rezultat po zadacima otvaraju":"Rezultat i rješenja vježbe otvaraju")+" se nakon prve predaje ovog ispita."),
+    score.serverSaved===false&&e("p",null,"Rezultat ove vježbe nije spremljen."),
     e("button",{className:"btn btn-g",onClick:onBack},"← Natrag"));
   if(!score&&(waiting||failed))return e(Fragment,null,
     e("div",{className:"nav"},
@@ -5042,6 +5043,8 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
   const[qTimes,setQTimes]=useState(()=>(draft&&draft.qTimes)||{});
   // Apsolutan trenutak isteka, ne preostale sekunde (vidi socReadDraft).
   const[deadline,setDeadline]=useState(()=>(draft&&draft.deadline)||null);
+  // Vrijeme je isteklo, a vježba traži još odgovora: nastavlja se bez mjerenja.
+  const[timeUp,setTimeUp]=useState(false);
   // Predaja na poslužitelj: stanje, greška i odbrojavanje do ponovnog pokušaja.
   const[serverScore,setServerScore]=useState(null);
   const[submitting,setSubmitting]=useState(false);
@@ -5332,7 +5335,7 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
       setSubmitting(false);
       const status=(err&&err.status)||0;
       // Vježba bez svih odgovora: povratak na zadatke, ne ekran s greškom.
-      if(status===422){setDone(false);window.alert((err&&err.message)||"Odgovori na sve zadatke.");return;}
+      if(status===422){setTimeUp(true);setDeadline(null);setDone(false);window.alert((err&&err.message)||"Odgovori na sve zadatke.");return;}
       const wait=status===429?((err&&err.retryAfterSec)||0):0;
       setSubmitError({message:(err&&err.message)||"Slanje rezultata nije uspjelo.",status,
         local:!!local});
@@ -5354,13 +5357,13 @@ function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,
   // Rok se postavlja čim simulacija počne i od tada živi u nacrtu; ako je pri
   // montiranju već istekao (osvježavanje nakon isteka), predaja ide odmah.
   React.useEffect(()=>{
-    if(!timedRun||!draftKey||done)return undefined;
+    if(!timedRun||!draftKey||done||timeUp)return undefined;
     if(!deadline){setDeadline(Date.now()+TOTAL_SEC*1000);return undefined;}
     const left=deadline-Date.now();
     if(left<=0){if(submitRef.current)submitRef.current();return undefined;}
     const id=setTimeout(()=>{if(submitRef.current)submitRef.current();},left);
     return ()=>clearTimeout(id);
-  },[timedRun,draftKey,deadline,done]);
+  },[timedRun,draftKey,deadline,done,timeUp]);
 
   // Odgovori, vremena, rok i tekuće pitanje preživljavaju osvježavanje stranice;
   // briše ih tek konačan rezultat (finalize) ili istek TTL-a.
