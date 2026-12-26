@@ -4,7 +4,7 @@
    Pregled banke zadataka i spremljenih (bookmarkiranih) pitanja. */
 import React from 'react';
 import { DS, TOPIC_LABELS } from '../core/state';
-import { EXAMS, isExamLocked } from '../core/exams';
+import { EXAMS, isPracticeOpen } from '../core/exams';
 import { parseMath, renderOptContent, renderOptText, renderQText } from '../core/mathText';
 import { LL, TBDG, TLBL } from '../core/ui';
 const{createElement:e,useState,Fragment}=React;
@@ -211,7 +211,7 @@ function BrowseScreen({onBack}){
 
   // Grupiraj ispite po godini — bez zakljucanih, jer bi se otvorili s "0 zadataka".
   const examsByYear={};
-  Object.values(EXAMS).filter(ex=>!isExamLocked(ex.key)).sort((a,b)=>b.year-a.year).forEach(ex=>{
+  Object.values(EXAMS).filter(ex=>isPracticeOpen(ex.key)).sort((a,b)=>b.year-a.year).forEach(ex=>{
     if(!examsByYear[ex.year]) examsByYear[ex.year]={A:[],B:[]};
     examsByYear[ex.year][ex.razina].push(ex);
   });
@@ -219,7 +219,7 @@ function BrowseScreen({onBack}){
   // "Svi ispiti" pretrazuje samo ucitivu banku — zakljucan ispit nikad ne dobije pitanja
   // (loadExam ih drzi u __EXAM_ONLY). Copy zato govori o stvarnom bazenu, a ne o cijelom
   // katalogu: free korisniku bi "svih 70 ispita" bilo obecanje koje pretraga ne moze ispuniti.
-  const openExams=Object.values(EXAMS).filter(ex=>!isExamLocked(ex.key)).length;
+  const openExams=Object.values(EXAMS).filter(ex=>isPracticeOpen(ex.key)).length;
   const allExams=Object.keys(EXAMS).length;
   const globalDesc=!allExams
     ? "Pretraži sva pitanja iz svoje banke — filtriraj po temi, tipu i razini."

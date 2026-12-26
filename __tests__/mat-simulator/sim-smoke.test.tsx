@@ -153,9 +153,8 @@ describe('Sim: puni put kroz ispit (mc + sa + num)', () => {
       br: { correct: 1, total: 1, points: 1, earned: 1 },
       geo: { correct: 0, total: 1, points: 1, earned: 0 },
     });
-    // Zateceno ponasanje: finishExam salje qTimes iz svog rendera, pa vrijeme
-    // zadnjeg zadatka (recordTime u istoj funkciji) jos nije u zapisu.
-    expect(Object.keys(rec.qTimes).sort()).toEqual(['1', '2']);
+    // Predaja ukljucuje i vrijeme zadnjeg zadatka.
+    expect(Object.keys(rec.qTimes).sort()).toEqual(['1', '2', '3']);
     expect(rec.errorTags).toEqual({});
   });
 

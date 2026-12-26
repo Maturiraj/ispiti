@@ -3,6 +3,7 @@
 /* 5.3: izdvojeno iz components/simulator/MatEngineCore.tsx bez promjene ponasanja.
    Sim - glavni ekran rjesavanja ispita/vjezbe (pitanje, navigacija, alati, pregled, rezultat). */
 import React from 'react';
+import { gradedQuestions } from '../core/official';
 import { __MAT, __rk, DS } from '../core/state';
 import { EXAMS } from '../core/exams';
 import { __imgKey } from '../core/runtime';
@@ -21,12 +22,11 @@ import { SimNavSheet, SimSidebar } from './SimNav';
 import { QuestionPanel } from './SimQuestion';
 // Sim 4/4: ekran rezultata, modali ekrana rjesavanja i pomocni hookovi.
 import { ResultsView } from './SimResults';
-import { ExampleModal, PauseOverlay, ReviewSheet, KbdHelp, WarmupModal, ExitModal } from './SimOverlays';
+import { ExampleModal, SubmitOverlay, PracticeSummary, PauseOverlay, ReviewSheet, KbdHelp, WarmupModal, ExitModal } from './SimOverlays';
 import { useSimReading, useSimGestures, useSimFeedback } from './useSimUx';
 import { useSimKeyboard } from './useSimKeyboard';
 const{createElement:e,useState}=React;
 export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,userData,onPracticeErrors,onPracticeSimilar,onStats,onFilter,onHome,resume,onPatchResult}){
-  const QSX=exam.qs;
   // Sim 1/4: stanje sesije (odgovori, pozicija, vremena, oznake, tajmer, pauza, predaja)
   // zivi u useExamSession; ovdje ostaju samo imena koja Sim koristi.
   const{
@@ -35,7 +35,17 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     timerAlert,setTimerAlert,flashRed,errorTags,setErrorTags,
     qElapsed,timer,timerDur,AVG_Q_TIME,
     goTo,nextBlank,toggleBookmark,finishExam,
-  }=useExamSession({exam,QSX,practice,examMode,timedPractice,resume,onDone});
+    graded,summary,checks,checkState,checkAnswer,canCheck,submit,canReturn,retrySubmit,cancelSubmit,discardDraft,
+  }=useExamSession({exam,QSX:exam.qs,practice,examMode,timedPractice,resume,onDone});
+  // Zadaci s ishodom s posluzitelja: cijela predaja, ili u vjezbi pojedina provjera
+  // dok je odgovor isti kao kad je provjeren.
+  const QSX=React.useMemo(()=>graded?gradedQuestions(exam.qs,graded)
+    :!Object.keys(checks).length?exam.qs
+    :exam.qs.map(q=>{const c=checks[q.id];return c&&c.a===answers[q.id]?{...q,_ok:c.ok}:q;}),
+    [exam.qs,graded,checks,answers]);
+  const checkRef=React.useRef(checkAnswer);
+  checkRef.current=checkAnswer;
+  const onCheck=React.useCallback((q,apply)=>checkRef.current(q,apply),[]);
   const[rev,setRev]=useState({});
   const[hints,setHints]=useState({});
   const[zen,setZen]=useState(false);
@@ -87,7 +97,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
   // Sim 4/4: povratna informacija na provjeru, prekretnice, "spremljeno", sticky zaglavlje.
   const{fbAnim,registerCheck,solveToast,scrolled,saved}=useSimFeedback({QSX,answers,cur,done,mcCount});
   // Sim 4/4: precaci na tipkovnici.
-  useSimKeyboard({QSX,cur,answers,rev,done,practice,examMode,setAnswers,setShownAnswers,
+  useSimKeyboard({QSX,cur,answers,rev,done:done||!!submit,practice,examMode,onCheck,canCheck,setAnswers,setShownAnswers,
     setRev,setFlag,setShowKbd,registerCheck,goTo,toggleBookmark});
 
   const _cq=QSX[cur];
@@ -99,7 +109,8 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     const fn=__MAT.Q_IMAGES[imgKey];return fn?fn():null;
   },[_cq&&_cq.id,_cq&&_cq._examKey,_cq&&_cq._origId]);
   // Rezultati (Sim 4/4): cijeli ekran rezultata zivi u SimResults.tsx.
-  if(done) return e(ResultsView,{exam,QSX,answers,flag,conf,qTimes,errorTags,userData,done,
+  if(summary) return e(PracticeSummary,{summary,onExit,onHome});
+  if(done) return e(ResultsView,{exam,QSX,graded,examMode,answers,flag,conf,qTimes,errorTags,userData,done,
     onExit,onHome,onStats,onFilter,onPracticeErrors,onPracticeSimilar,onPatchResult});
 
   // === AKTIVNI ISPIT ===
@@ -131,13 +142,14 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
     scrolled&&!done&&e(StickyMini,{cur,QSX,timerDur,timer,timerCls}),
     saved&&!done&&e("div",{className:"save-pulse"},"\u2713 spremljeno"),
     example&&e(ExampleModal,{example,onClose:()=>setExample(null)}),
+    submit&&e(SubmitOverlay,{submit,canReturn,onRetry:retrySubmit,onReturn:cancelSubmit,onExit,onDiscard:()=>{if(discardDraft())onExit();}}),
     paused&&e(PauseOverlay,{timerDur,onResume:()=>setPaused(false)}),
     zoomFig&&e(FigZoom,{fig:zoomFig,onClose:()=>setZoomFig(null)}),
     showReview&&e(ReviewSheet,{QSX,answers,flag,rev,goTo,finishExam,onClose:()=>setShowReview(false)}),
     showNav&&e(SimNavSheet,{QSX,sections,cur,answers,flag,rev,done,examMode,hideSolved,setHideSolved,navTopicFilter,setNavTopicFilter,goTo,onClose:()=>setShowNav(false)}),
     showKbd&&e(KbdHelp,{onClose:()=>setShowKbd(false)}),
     // FORMULA MODAL
-    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspaceRef.current,figure:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
+    scratchOpen&&e(ScratchPad,{onClose:()=>{setScratchOpen(false);setSpAsk(null);},wsKey:_cq&&_cq.id,store:workspaceRef.current,figure:_cq&&_cq.figureMissing?null:mcStem,qText:_cq&&_cq.q,qOpts:_cq&&_cq.opts,qSteps:_cq&&_cq.steps,qSol:_cq&&_cq.sol,qType:_cq&&_cq.type,answered:!!(_cq&&(hasAns(answers[_cq.id])||done)),seedAsk:spAsk,onSeedUsed:()=>setSpAsk(null),examMode:examMode}),
     showFormulas&&e(FormulaModal,{onClose:()=>setShowFormulas(false),razina:exam&&exam.razina}),
 
     // NAV
@@ -166,7 +178,7 @@ export function Sim({exam,practice,examMode,timedPractice=false,onExit,onDone,us
         selfExpl,setSelfExpl,errorTags,setErrorTags,onPracticeSimilar,
         scratchOpen,setScratchOpen,spSeen,toolsOpen,setToolsOpen,workspaceRef,setSpAsk,
         speaking,speakQ,readMode,setReadMode,hlMode,setHlMode,renderHL,fontScale,setFontScale,
-        isBookmarked,toggleBookmark,setZoomFig,setVizOpen,_ghost,_weakByTopic}),
+        isBookmarked,toggleBookmark,setZoomFig,setVizOpen,_ghost,_weakByTopic,onCheck,checkState,checkable:!!QSX[cur]&&canCheck(QSX[cur])}),
 
       // DESNI STUPAC  -  navigator
       e(SimSidebar,{QSX,sections,cur,answers,flag,rev,done,examMode,hideSolved,setHideSolved,navTopicFilter,setNavTopicFilter,goTo})

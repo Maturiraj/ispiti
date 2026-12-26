@@ -8,7 +8,7 @@
 // Uz to: brojaci ispita/zadataka na naslovnici (disclaimer, vodic) citaju questionCount
 // iz index.json, pa ne pisu "0 zadataka" dok ispiti jos nisu ucitani.
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import React from 'react';
 import { render, cleanup, fireEvent } from '@testing-library/react';
 import {
@@ -67,7 +67,7 @@ function clickTrening(container) {
 }
 
 beforeEach(() => { __setSummary(null); __setExamLoader(null); });
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('Trening dana: velicina sesije pri lijenom ucitavanju', () => {
   it('djelomican pad dohvata ne skracuje sesiju', async () => {
@@ -93,6 +93,48 @@ describe('Trening dana: velicina sesije pri lijenom ucitavanju', () => {
     expect(new Set(uids).size).toBe(TRAIN_COUNT);
     // Pitanja su stvarna (imaju tekst i opcije), a ne meta-zapisi iz sazetka.
     expect(started[0].qs.every((q) => typeof q.q === 'string' && Array.isArray(q.opts))).toBe(true);
+  });
+
+  it.each([
+    ['prva dva ispita', 'e_1', 1],
+    ['zadnja dva ispita', 'e_3', -1],
+  ])('sesija je puna i kad izbor obuhvati samo %s, a e_2 padne', async (_, only, direction) => {
+    // Namjesten poredak umjesto slucajnog: prvih 10 pitanja dolazi iz samo dva ispita.
+    const sort = Array.prototype.sort;
+    vi.spyOn(Array.prototype, 'sort').mockImplementation(function (compare) {
+      const shuffled = compare && /random/.test(String(compare));
+      if (!shuffled) return sort.call(this, compare);
+      return direction > 0 ? this : this.reverse();
+    });
+    const asked = [];
+    __setExamLoader((key) => { asked.push(key); return key === 'e_2' ? Promise.reject(new Error('404')) : Promise.resolve(mkModule(key)); });
+    __setExamCatalog(CATALOG);
+    __setSummary(SUMMARY);
+
+    const started = [];
+    const { container } = renderHero(started, prepareExams);
+    clickTrening(container);
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Prvi krug trazi samo izabrana dva ispita, a treci tek kad jedan padne.
+    expect(asked.slice(0, 2).sort()).toEqual([only, 'e_2'].sort());
+    expect(asked).toHaveLength(3);
+    expect(started).toHaveLength(1);
+    expect(new Set(started[0].qs.map((q) => q._examKey + '__' + q.id)).size).toBe(TRAIN_COUNT);
+  });
+
+  it('kad se nijedan drugi ispit ne ucita, krece s onim sto ima i ne trazi u krug', async () => {
+    const asked = [];
+    __setExamLoader((key) => { asked.push(key); return key === 'e_1' ? Promise.resolve(mkModule(key)) : Promise.reject(new Error('404')); });
+    __setExamCatalog(CATALOG);
+    __setSummary(SUMMARY);
+    const started = [];
+    const { container } = renderHero(started, prepareExams);
+    clickTrening(container);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(started).toHaveLength(1);
+    expect(started[0].qs).toHaveLength(PER_EXAM);
   });
 
   it('bez sazetka, a s jednim vec ucitanim ispitom, prvo dohvaca ostale', async () => {

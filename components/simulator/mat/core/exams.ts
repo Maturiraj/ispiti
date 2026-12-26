@@ -21,6 +21,24 @@ const __EXAM_ONLY = {};
 export function isExamOnlyLoaded(k){ return !!__EXAM_ONLY[k]; }
 export function examOnlyQs(k){ const r=__EXAM_ONLY[k]; return r ? r.qs : []; }
 export function examOnlyExam(k){ const r=__EXAM_ONLY[k]; return r ? r.exam : null; }
+// ── Vjezbanje bez rjesenja ──────────────────────────────────────────────────
+// Rjesenja ispita stizu tek nakon njegove prve sluzbene predaje. Do tada su pitanja
+// za vjezbu ovdje, a ne u EXAMS[key].qs, pa ih modovi koji trebaju rjesenje ne vide.
+const __PRACTICE = {};
+let __submitted = null; // Set kljuceva predanih ispita; null = popis nije poznat
+export function __setSubmittedExams(keys){ __submitted = keys ? new Set(keys) : null; __notifyExams(); }
+export function __markExamSubmitted(k){ if(__submitted) __submitted.add(k); delete __PRACTICE[k]; __notifyExams(); }
+export function practiceExam(k){ return isExamLoaded(k) ? EXAMS[k] : (__PRACTICE[k]||null); }
+// Smije li ispit u vjezbe slozene iz vise ispita (treba imati ili moci dobiti rjesenja).
+export function isPracticeOpen(k){
+  const x=EXAMS[k];
+  if(!x || x.locked) return false;
+  if(isExamLoaded(k)) return true;
+  return !__PRACTICE[k] && (!__submitted || __submitted.has(k));
+}
+export function hasPracticeExams(){
+  return Object.keys(EXAMS).some(function(k){ const s=EXAMS[k].season; return s!=="session" && s!=="random" && isPracticeOpen(k); });
+}
 function __notifyExams(){ __examSubs.forEach(function(f){ try{ f(); }catch(e){} }); }
 export function __onExamsChanged(fn){ __examSubs.add(fn); return function(){ __examSubs.delete(fn); }; }
 export function __setExamLoader(fn){ __examLoader = (typeof fn === "function") ? fn : null; }
@@ -36,6 +54,8 @@ export function __setExamCatalog(list){
   EXAMS = next;
   // Novi katalog = nova tier-odluka; stari side-store zakljucanih ispita vise ne vrijedi.
   Object.keys(__EXAM_ONLY).forEach(function(k){ delete __EXAM_ONLY[k]; });
+  Object.keys(__PRACTICE).forEach(function(k){ delete __PRACTICE[k]; });
+  __submitted = null;
   __notifyExams();
 }
 // Spajanje gotovih ispita (uvezeni/custom) — dolaze s pitanjima, nista se ne dohvaca.
@@ -45,9 +65,9 @@ export function __addExams(map){
 }
 export function isExamLoaded(k){ const x=EXAMS[k]; return !!(x && (x._loaded || (x.qs && x.qs.length))); }
 // Zakljucani ispiti se nikad ne dohvacaju (free tier ne smije dobiti placenu banku zadataka),
-// pa "sve ucitano" znaci: svi ispiti koje ovaj korisnik uopce smije dobiti.
+// kao ni ispiti cija rjesenja jos nisu otvorena, pa "sve ucitano" znaci: svi dostupni.
 export function isExamLocked(k){ const x=EXAMS[k]; return !!(x && x.locked); }
-function __loadableKeys(){ return Object.keys(EXAMS).filter(function(k){ return !isExamLocked(k); }); }
+function __loadableKeys(){ return Object.keys(EXAMS).filter(function(k){ return isPracticeOpen(k); }); }
 export function allExamsLoaded(){ return __loadableKeys().every(isExamLoaded); }
 // Broj zadataka za prikaz: iz ucitanog ispita ako ga ima, inace questionCount iz index.json.
 export function examQCount(ex){
@@ -56,28 +76,33 @@ export function examQCount(ex){
   return ex.questionCount || 0;
 }
 // forExamMode: poziv dolazi iz ispitnog moda (ili njegovog izbornika). Samo tada se
-// zakljucan ispit uopce smije dohvatiti — i tada ide u __EXAM_ONLY, nikad u EXAMS[key].qs.
+// zakljucan ispit uopce smije dohvatiti. Ispitni mod uvijek koristi vlastita pitanja bez
+// rjesenja iz __EXAM_ONLY, i kad je isti ispit vec otvoren za vjezbu.
 export function loadExam(key, quiet, forExamMode){
   const ex = EXAMS[key];
   if(!ex) return Promise.reject(new Error("Nepoznat ispit: "+key));
-  const examOnly = !!(ex.locked && isFreeExam() && forExamMode);
+  if(ex.custom) return Promise.resolve(ex);
+  const examOnly = !!(forExamMode && (!ex.locked || isFreeExam()));
   if(examOnly){ if(isExamOnlyLoaded(key)) return Promise.resolve(__EXAM_ONLY[key].exam); }
-  else if(isExamLoaded(key)) return Promise.resolve(ex);
+  else if(practiceExam(key)) return Promise.resolve(practiceExam(key));
   if(ex.locked && !examOnly) return Promise.reject(new Error("Ispit je zakljucan: "+key));
   if(!__examLoader) return Promise.reject(new Error("Loader ispita nije postavljen."));
   // Zaseban pending kljuc: isti ispit moze istovremeno ici u EXAMS i u __EXAM_ONLY.
   const pk = examOnly ? ("exam-only:"+key) : key;
   if(__examPending[pk]) return __examPending[pk];
-  __examPending[pk] = Promise.resolve().then(function(){ return __examLoader(key); }).then(function(m){
+  __examPending[pk] = Promise.resolve().then(function(){ return __examLoader(key, examOnly?"exam":"practice"); }).then(function(m){
     const qs = (m && m.qs) ? m.qs.filter(function(q){ return q && !q._META; }) : [];
     // Prazan rezultat je greska, a ne "ucitan prazan ispit" — inace UI tiho udje u sesiju s 0 pitanja.
     if(!qs.length) throw new Error("Ispit "+key+" je stigao bez pitanja.");
-    if(examOnly) __EXAM_ONLY[key] = { qs:qs, exam:Object.assign({}, EXAMS[key], { qs:qs, _loaded:true }) };
-    else EXAMS[key] = Object.assign({}, EXAMS[key], { qs:qs, _loaded:true });
+    // `keys` salje samo posluzitelj; po njemu se zna da ispit i ocjenjuje posluzitelj.
+    const loaded = Object.assign({}, EXAMS[key], { qs:qs, _loaded:true, _server:!!m.keys, _awaiting:!!m.awaitingSubmission, _preview:!!m.preview });
+    if(examOnly) __EXAM_ONLY[key] = { qs:qs, exam:loaded };
+    else if(m.keys && m.keys!=="full") __PRACTICE[key] = loaded;
+    else EXAMS[key] = loaded;
     if(m && m.qImages) Object.assign(__MAT.Q_IMAGES, m.qImages);
     delete __examPending[pk];
     if(!quiet) __notifyExams();
-    return examOnly ? __EXAM_ONLY[key].exam : EXAMS[key];
+    return loaded;
   }).catch(function(err){
     delete __examPending[pk];
     try{ console.warn("[mat] loadExam", key, err); }catch(e){}
@@ -108,11 +133,12 @@ export function hasSummary(){ return !!__SUMMARY; }
 // Meta-pitanja svih ispita koje ovaj korisnik smije vidjeti izvan ispitnog moda.
 // Ucitan ispit ima prednost pred sazetkom (uvezeni/custom ispiti nisu u summary.json),
 // a zakljucani su izostavljeni — isto kao dosad, gdje im je EXAMS[key].qs uvijek prazan.
-export function summaryQuestions(){
+// onlyOpen: samo ispiti iz kojih se vec smije sloziti vjezba (vidi isPracticeOpen).
+export function summaryQuestions(onlyOpen){
   const out = [];
   Object.keys(EXAMS).forEach(function(k){
     const ex = EXAMS[k];
-    if(!ex || isExamLocked(k)) return;
+    if(!ex || isExamLocked(k) || (onlyOpen && !isPracticeOpen(k))) return;
     const rows = (ex.qs && ex.qs.length) ? ex.qs : (__SUMMARY ? __SUMMARY[k] : null);
     if(!rows) return;
     rows.forEach(function(q){
@@ -128,7 +154,7 @@ export function summaryQuestions(){
 export function loadExams(list, onProgress){
   const seen = {};
   const keys = (list||[]).filter(function(k){
-    if(seen[k] || !EXAMS[k] || isExamLocked(k) || isExamLoaded(k)) return false;
+    if(seen[k] || !EXAMS[k] || !isPracticeOpen(k) || isExamLoaded(k)) return false;
     seen[k] = 1; return true;
   });
   const total = keys.length;

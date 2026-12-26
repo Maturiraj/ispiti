@@ -6,10 +6,10 @@
    Efekt, njegovo tijelo i ovisnosti [cur,answers,rev,done,QSX,practice]
    prepisani su doslovno; sve sto dira stize kao argument hooka. */
 import React from 'react';
-import { chk, hasAns } from '../core/grading';
+import { hasAns } from '../core/grading';
 const{useEffect}=React;
 
-export function useSimKeyboard({QSX,cur,answers,rev,done,practice,examMode,
+export function useSimKeyboard({QSX,cur,answers,rev,done,practice,examMode,onCheck,canCheck,
   setAnswers,setShownAnswers,setRev,setFlag,setShowKbd,registerCheck,goTo,toggleBookmark}){
   // Keyboard shortcuts
   useEffect(()=>{
@@ -36,12 +36,13 @@ export function useSimKeyboard({QSX,cur,answers,rev,done,practice,examMode,
       }
       if(e.key==="Enter"){
         e.preventDefault();
-        if(practice&&!curIsRev&&hasAns(answers[curQ.id])){
-          setRev(p=>({...p,[curQ.id]:true}));
-          const result=chk(curQ,answers[curQ.id]);
-          registerCheck(curQ,result);
-          if(result===true)window._playSound?.("correct");
-          else if(result===false)window._playSound?.("wrong");
+        if(practice&&!curIsRev&&canCheck(curQ)&&hasAns(answers[curQ.id])){
+          onCheck(curQ,result=>{
+            setRev(p=>({...p,[curQ.id]:true}));
+            registerCheck(curQ,result);
+            if(result===true)window._playSound?.("correct");
+            else if(result===false)window._playSound?.("wrong");
+          });
         } else if(cur<QSX.length-1){goTo(cur+1);}
         return;
       }

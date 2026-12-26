@@ -97,6 +97,7 @@ describe('ADR-001 SLOJ A — izolacija grafa uvoza (stvarno stablo)', () => {
       'lib/exam-secrets/subjects/canonical.js',
       'lib/exam-secrets/subjects/eng.js',
       'lib/exam-secrets/subjects/hrv.js',
+      'lib/exam-secrets/subjects/mat.js',
       'lib/exam-secrets/subjects/soc.js',
     ])
     // public-store.js NEMA marker namjerno: čita samo content/<id>/exams/*.json,

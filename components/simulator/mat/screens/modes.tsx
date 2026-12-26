@@ -3,7 +3,7 @@
 /* 5.3: izdvojeno iz components/simulator/MatEngineCore.tsx bez promjene ponasanja.
    Izbor nacina rada nad ispitom i vodic kroz simulator. */
 import React from 'react';
-import { SUBJECT, TOPIC_LABELS, standardCta, askUpgrade } from '../core/state';
+import { IS_PAID, SUBJECT, TOPIC_LABELS, standardCta, askUpgrade } from '../core/state';
 import { EXAMS, examQCount, examTitle, examOnlyExam } from '../core/exams';
 const{createElement:e,Fragment}=React;
 function ModeSelect({examKey,onExamMode,onPractice,onPracticeTimer,onVirtual,onBack}){
@@ -15,7 +15,9 @@ function ModeSelect({examKey,onExamMode,onPractice,onPracticeTimer,onVirtual,onB
   const seasonIcon=exam.season==="ljeto"?"☀️":exam.season==="jesen"?"🍂":"❄️";
   // Ispit je besplatan, vjezbanje nije — svi nacini osim simulacije idu na upgrade (Standard).
   const practiceLocked=!!exam.locked;
-  const modeProps=(open)=>practiceLocked
+  // Besplatan plan u vjezbi sluzbenog ispita dobiva samo prva tri zadatka.
+  const preview=!!exam._server&&!IS_PAID;
+  const modeProps=(open,locked=practiceLocked)=>locked
     ?{onClick:()=>askUpgrade("mat-practice","standard"),title:standardCta(),style:{opacity:.62}}
     :{onClick:open};
   const lockTag=practiceLocked
@@ -85,10 +87,11 @@ function ModeSelect({examKey,onExamMode,onPractice,onPracticeTimer,onVirtual,onB
           e("div",{className:"mc-row"},
             e("div",{className:"mc-icon-box"},"📚"),
             e("div",{style:{flex:1}},
-              e("div",{className:"mc-label",style:{color:"var(--blue)"}},practiceLocked?"Vježbanje · zaključano":"Vježbanje · bez limita"),
+              e("div",{className:"mc-label",style:{color:"var(--blue)"}},practiceLocked?"Vježbanje · zaključano":preview?"Vježbanje · prva 3 zadatka":"Vježbanje · bez limita"),
               e("div",{className:"mc-title"},"Vježbanje"),
               e("div",{className:"mc-desc"},
-                "Odmah vidi je li odgovor točan, provjeri rješenje korak po korak i zatraži AI objašnjenje.")
+                exam._server?"Provjera po zadatku"+(preview?" otvara se":" i rješenja korak po korak otvaraju se")+" nakon što ispit prvi put predaš."
+                  :"Odmah vidi je li odgovor točan, provjeri rješenje korak po korak i zatraži AI objašnjenje.")
             )
           ),
           lockTag
@@ -102,7 +105,8 @@ function ModeSelect({examKey,onExamMode,onPractice,onPracticeTimer,onVirtual,onB
               e("div",{className:"mc-label",style:{color:"var(--gold)"}},practiceLocked?"Timed vježba · zaključano":"Timed vježba · s pritiskom"),
               e("div",{className:"mc-title"},"Vježba s timerom"),
               e("div",{className:"mc-desc"},
-                "Vremenski pritisak uz trenutnu povratnu informaciju. Dobra priprema za realne uvjete.")
+                exam._server?"Vježba uz vremenski pritisak. Dobra priprema za realne uvjete."
+                  :"Vremenski pritisak uz trenutnu povratnu informaciju. Dobra priprema za realne uvjete.")
             )
           ),
           lockTag
@@ -114,17 +118,17 @@ function ModeSelect({examKey,onExamMode,onPractice,onPracticeTimer,onVirtual,onB
         ),
 
         // Virtualni ispit
-        e("div",Object.assign({className:"mode-card virtual"},modeProps(()=>onVirtual&&onVirtual(exam.razina))),
+        e("div",Object.assign({className:"mode-card virtual"},modeProps(()=>onVirtual&&onVirtual(exam.razina),practiceLocked||preview)),
           e("div",{className:"mc-row"},
             e("div",{className:"mc-icon-box"},"🎲"),
             e("div",{style:{flex:1}},
-              e("div",{className:"mc-label",style:{color:"#b97cf3"}},practiceLocked?"Generiran ispit · zaključano":"Generiran ispit · nasumično"),
+              e("div",{className:"mc-label",style:{color:"#b97cf3"}},(practiceLocked||preview)?"Generiran ispit · zaključano":"Generiran ispit · nasumično"),
               e("div",{className:"mc-title"},"Virtualni ispit"),
               e("div",{className:"mc-desc"},
-                "~36 nasumičnih zadataka iz svih ispita iste razine  -  nikad isti dvaput.")
+                "~36 nasumičnih zadataka iz ispita iste razine koje si predao/la  -  nikad isti dvaput.")
             )
           ),
-          lockTag
+          (practiceLocked||preview)&&e("div",{className:"mc-tag",style:{background:"var(--gold-d)",border:"1px solid var(--gold-b)",color:"var(--gold)"}},standardCta())
         )
       )
     )
@@ -165,7 +169,7 @@ function GuideScreen({onBack}){
         [{ico:"🎓",name:"Simulacija ispita",col:"var(--red)",desc:"Timer 150/180 min, bez feedbacka, samo skica i osnovni kalkulator — identično pravoj maturi."},
          {ico:"📚",name:"Vježbanje",col:"var(--blue)",desc:"Instant feedback, korak-po-korak rješenja, AI objašnjenja."},
          {ico:"⚡",name:"Vježbanje s timerom",col:"var(--gold)",desc:"Feedback uz vremenski pritisak - dobra priprema za realne uvjete."},
-         {ico:"🎲",name:"Virtualni ispit",col:"#b97cf3",desc:"~36 nasumičnih zadataka iz svih ispita iste razine. Nikad isti dvaput."},
+         {ico:"🎲",name:"Virtualni ispit",col:"#b97cf3",desc:"~36 nasumičnih zadataka iz ispita iste razine koje si predao/la. Nikad isti dvaput."},
          {ico:"🎯",name:"Vježbaj po temi",col:"var(--teal)",desc:"Filtriraj zadatke po temi, vrsti, godini i razini."},
          {ico:"🔁",name:"Pametno ponavljanje",col:"#b97cf3",desc:"Sustav pamti što griješiš i vraća ti pitanje točno kad ga trebaš ponoviti."},
          {ico:"⚡",name:"Dnevni izazov",col:"var(--gold)",desc:"5 zadataka svaki dan - mijenja se u ponoć."},

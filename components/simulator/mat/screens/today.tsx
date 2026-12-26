@@ -11,7 +11,7 @@ import { calcXpGain, grade, updateStreak } from '../core/progress';
 import { CountUp } from '../viz/charts';
 import { getSrsDueCards, srsLoad } from './srs';
 const{createElement:e,useState,Fragment}=React;
-function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,onEditRazina,onPrepareExams}){
+function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,onEditRazina,onPrepareExams,onNoExams}){
   const history=userData.history||[];
   const et=userData.errorTracker||{};
   const labelOf=t=>TOPIC_LABELS[t]||t;
@@ -39,7 +39,7 @@ function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,o
   // na klik, u _materialize, iz ispita koji su do tada ucitani.
   function buildPool(){
     const out=[];
-    summaryQuestions().forEach(q=>{
+    summaryQuestions(true).forEach(q=>{
       if(razina && q.razina!==razina) return;
       if(q.type!=="mc"&&q.type!=="sa") return;
       const l=labelOf(q.topic);
@@ -92,6 +92,20 @@ function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,o
     const rest=buildPool().filter(p=>isExamLoaded(p._examKey)&&!have[p._examKey+"__"+p.id]);
     return kept.concat(_materialize(pickBalanced(rest,targetLabels,trainCount-kept.length)));
   }
+  // Ispit cija su pitanja izabrana mozda se ne ucita, a dopuna iz ucitanih moze biti premala
+  // (npr. izbor je obuhvatio samo dva ispita). Tada se dohvacaju jos neisprobani ispiti, sve
+  // dok sesija nije puna ili ih vise nema. `tried` jamci da se nijedan ne trazi dvaput.
+  function _prepareAndLaunch(picks,tried){
+    const qs=_resolve(picks);
+    const missing=trainCount-qs.length;
+    const wanted=picks.filter(p=>!isExamLoaded(p._examKey)&&!tried[p._examKey]);
+    const extra=missing>0&&!wanted.length
+      ? pickBalanced(buildPool().filter(p=>!isExamLoaded(p._examKey)&&!tried[p._examKey]),targetLabels,missing) : [];
+    const need=[...new Set(wanted.concat(extra).map(p=>p._examKey))];
+    if(!need.length||!onPrepareExams){ _launchTraining(qs); return; }
+    const next=Object.assign({},tried); need.forEach(k=>{ next[k]=1; });
+    onPrepareExams(need,function(){ _prepareAndLaunch(picks.concat(extra),next); });
+  }
   function startTraining(){
     // Bez sazetka bazen zna samo za vec ucitane ispite, pa bi izbor na klik uzeo pitanja
     // iz tog jednog ispita umjesto iz cijele banke — tada se, kao i prije, prvo ucitava sve.
@@ -102,13 +116,8 @@ function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,o
     // Izbor se radi na klik (ne iz rendera), pa se ucitavaju samo ispiti iz kojih su
     // izabrana pitanja — tipicno par chunkova umjesto cijele banke.
     const picks=pickBalanced(buildPool(),targetLabels,trainCount);
-    if(!picks.length) return;
-    const need=[...new Set(picks.map(p=>p._examKey))].filter(k=>!isExamLoaded(k));
-    if(need.length){
-      if(onPrepareExams) onPrepareExams(need,function(){ _launchTraining(_resolve(picks)); });
-      return;
-    }
-    _launchTraining(_resolve(picks));
+    if(!picks.length){ if(onNoExams) onNoExams(); return; }
+    _prepareAndLaunch(picks,{});
   }
 
   const mat=nextMatura(); const days=mat.days;
@@ -119,7 +128,7 @@ function TodayHero({userData,onStartErrorSession,onSRS,onDailyChallenge,razina,o
   });
   function sevOf(acc){return acc==null?"sev-red":acc<40?"sev-red":acc<70?"sev-gold":"sev-green";}
 
-  return e("div",{style:{background:"var(--s1)",border:"1px solid var(--bdr)",borderRadius:18,padding:"18px 20px",marginBottom:34,boxShadow:"var(--shadow-sm)",position:"relative",overflow:"hidden"}},e("div",{style:{position:"absolute",left:0,top:0,bottom:0,width:3,background:"linear-gradient(180deg,var(--blue),var(--blue-2))"}}),e("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,marginBottom:4}},e("div",null,e("div",{style:{fontSize:10,fontWeight:700,letterSpacing:".12em",textTransform:"uppercase",color:"var(--muted)",marginBottom:5}},"🎯 Trening dana"),e("div",{style:{fontFamily:"var(--fh)",fontSize:21,color:"var(--text)",lineHeight:1.15}}, hasTargets?"Fokus na slabe točke":"Zagrij se za maturu")),e("div",{style:{textAlign:"right",flexShrink:0,paddingLeft:8}},e("div",{style:{fontSize:19,fontWeight:800,fontFamily:"var(--fh)",color:days<=14?"var(--red)":"var(--blue)",lineHeight:1}}, mat.today?"DANAS":days),e("div",{style:{fontSize:10,color:"var(--muted)",marginTop:3,maxWidth:92}}, mat.today?"matura — sretno!":(days===1?"dan do mature":"dana do mature")))),e("p",{style:{fontSize:13,color:"var(--muted)",lineHeight:1.5,margin:"8px 0 15px"}}, hasTargets?"Sustav je posložio pitanja iz tvojih slabijih tema — vježbaj baš gdje gubiš bodove.":"Kreni s miješanim pitanjima kroz gradivo — sustav slaže plan čim vidi gdje griješiš."),(function(){var TH={5:85,4:70,3:55,2:40};var avg=history.length?Math.round(history.reduce(function(a,h){return a+h.pct;},0)/history.length):null;if(!tgGoal||goalEdit){return e("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:16,flexWrap:"wrap"}},e("span",{style:{fontSize:12,color:"var(--muted)",fontWeight:600}},"Ciljam ocjenu:"),[3,4,5].map(function(g){return e("button",{key:g,onClick:function(){setHomeGoal(g);},style:{minWidth:40,padding:"6px 12px",borderRadius:9,border:"1px solid var(--bdr)",background:"var(--s2)",color:"var(--text)",fontSize:14,fontWeight:700,cursor:"pointer"}},g);}));}var th=TH[tgGoal],cur=avg||0,reached=cur>=th,p=Math.min(100,Math.round(cur/Math.max(1,th)*100));return e("div",{style:{marginBottom:16}},e("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}},e("span",{style:{fontSize:12,fontWeight:700,color:"var(--text)"}},"Cilj: ocjena "+tgGoal+" (≥"+th+"%)"),e("button",{onClick:function(){setGoalEdit(true);},style:{background:"none",border:"none",color:"var(--blue)",fontSize:11,fontWeight:600,cursor:"pointer",padding:0}},"promijeni")),e("div",{style:{height:6,borderRadius:99,background:"var(--s3)",overflow:"hidden"}}, e("div",{style:{height:"100%",width:p+"%",borderRadius:99,background:reached?"var(--green)":"linear-gradient(90deg,var(--blue),#7b9fff)",transition:"width .6s ease"}})),avg!=null&&e("div",{style:{fontSize:11,color:reached?"var(--green)":"var(--muted)",marginTop:6}}, reached?"Prosjek ti je iznad cilja 🎉":("Prosjek "+cur+"% · još "+(th-cur)+"% do cilja")));})(),e("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}},e("button",{onClick:startTraining,className:"shimmer-btn",style:{display:"inline-flex",alignItems:"center",gap:7,background:"var(--blue)",color:"#fff",border:"none",borderRadius:11,padding:"11px 18px",fontSize:14,fontWeight:700,cursor:"pointer",boxShadow:"0 4px 14px -4px rgba(74,144,217,.55)"}},"🎯 Započni trening",e("span",{style:{opacity:.85,fontWeight:600,fontSize:13}},examsReady?(" · "+session.length+" pitanja"):" · pripremam zadatke…"),e("span",{style:{marginLeft:1,fontSize:15}},"→")),onEditRazina&&e("button",{onClick:onEditRazina,style:{background:"none",border:"none",color:"var(--muted)",fontSize:12,fontWeight:600,cursor:"pointer"}}, "Razina "+(razina||"?")+" · promijeni")));
+  return e("div",{style:{background:"var(--s1)",border:"1px solid var(--bdr)",borderRadius:18,padding:"18px 20px",marginBottom:34,boxShadow:"var(--shadow-sm)",position:"relative",overflow:"hidden"}},e("div",{style:{position:"absolute",left:0,top:0,bottom:0,width:3,background:"linear-gradient(180deg,var(--blue),var(--blue-2))"}}),e("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,marginBottom:4}},e("div",null,e("div",{style:{fontSize:10,fontWeight:700,letterSpacing:".12em",textTransform:"uppercase",color:"var(--muted)",marginBottom:5}},"🎯 Trening dana"),e("div",{style:{fontFamily:"var(--fh)",fontSize:21,color:"var(--text)",lineHeight:1.15}}, hasTargets?"Fokus na slabe točke":"Zagrij se za maturu")),e("div",{style:{textAlign:"right",flexShrink:0,paddingLeft:8}},e("div",{style:{fontSize:19,fontWeight:800,fontFamily:"var(--fh)",color:days<=14?"var(--red)":"var(--blue)",lineHeight:1}}, mat.today?"DANAS":days),e("div",{style:{fontSize:10,color:"var(--muted)",marginTop:3,maxWidth:92}}, mat.today?"matura — sretno!":(days===1?"dan do mature":"dana do mature")))),e("p",{style:{fontSize:13,color:"var(--muted)",lineHeight:1.5,margin:"8px 0 15px"}}, hasTargets?"Sustav je posložio pitanja iz tvojih slabijih tema — vježbaj baš gdje gubiš bodove.":"Kreni s miješanim pitanjima kroz gradivo — sustav slaže plan čim vidi gdje griješiš."),(function(){var TH={5:85,4:70,3:55,2:40};var avg=history.length?Math.round(history.reduce(function(a,h){return a+h.pct;},0)/history.length):null;if(!tgGoal||goalEdit){return e("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:16,flexWrap:"wrap"}},e("span",{style:{fontSize:12,color:"var(--muted)",fontWeight:600}},"Ciljam ocjenu:"),[3,4,5].map(function(g){return e("button",{key:g,onClick:function(){setHomeGoal(g);},style:{minWidth:40,padding:"6px 12px",borderRadius:9,border:"1px solid var(--bdr)",background:"var(--s2)",color:"var(--text)",fontSize:14,fontWeight:700,cursor:"pointer"}},g);}));}var th=TH[tgGoal],cur=avg||0,reached=cur>=th,p=Math.min(100,Math.round(cur/Math.max(1,th)*100));return e("div",{style:{marginBottom:16}},e("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}},e("span",{style:{fontSize:12,fontWeight:700,color:"var(--text)"}},"Cilj: ocjena "+tgGoal+" (≥"+th+"%)"),e("button",{onClick:function(){setGoalEdit(true);},style:{background:"none",border:"none",color:"var(--blue)",fontSize:11,fontWeight:600,cursor:"pointer",padding:0}},"promijeni")),e("div",{style:{height:6,borderRadius:99,background:"var(--s3)",overflow:"hidden"}}, e("div",{style:{height:"100%",width:p+"%",borderRadius:99,background:reached?"var(--green)":"linear-gradient(90deg,var(--blue),#7b9fff)",transition:"width .6s ease"}})),avg!=null&&e("div",{style:{fontSize:11,color:reached?"var(--green)":"var(--muted)",marginTop:6}}, reached?"Prosjek ti je iznad cilja 🎉":("Prosjek "+cur+"% · još "+(th-cur)+"% do cilja")));})(),e("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}},e("button",{onClick:startTraining,className:"shimmer-btn",style:{display:"inline-flex",alignItems:"center",gap:7,background:"var(--blue)",color:"#fff",border:"none",borderRadius:11,padding:"11px 18px",fontSize:14,fontWeight:700,cursor:"pointer",boxShadow:"0 4px 14px -4px rgba(74,144,217,.55)"}},"🎯 Započni trening",e("span",{style:{opacity:.85,fontWeight:600,fontSize:13}},examsReady?(session.length?" · "+session.length+" pitanja":""):" · pripremam zadatke…"),e("span",{style:{marginLeft:1,fontSize:15}},"→")),onEditRazina&&e("button",{onClick:onEditRazina,style:{background:"none",border:"none",color:"var(--muted)",fontSize:12,fontWeight:600,cursor:"pointer"}}, "Razina "+(razina||"?")+" · promijeni")));
 }
 function getDailyChallengeQuestions(){
   const today=new Date();

@@ -105,9 +105,8 @@ zapisa ima `no-store`.
 
 Odgovori svih ruta imaju `Cache-Control: private, no-store` i `Vary: Cookie`. Potrebne su
 migracije `20260922000001`, `20260922010000` i `attempt_record` iz modula `server`.
-Matematika dobiva ista pravila kad prijeđe na zajedničke rute (odjeljak 8). Do tada njezine
-rezultate upisuje preglednik, pa se percentil za nju ne prikazuje. Pokusna biologija je
-izuzeta i ista pravila dobiva prije objave.
+Pokusna biologija je izuzeta i ista
+pravila dobiva prije objave.
 
 Sljedeće bilješke opisuju ranije faze. U slučaju razlike primjenjuje se odjeljak 5.
 
@@ -211,7 +210,7 @@ ključeve u javni payload.
 | --- | --- | --- | --- |
 | engleski (`eng`) | **migriran** (Faza 1) | `content/eng/exams/<examKey>.json` | `lib/data/eng/secrets/<examKey>.json` |
 | hrvatski (`hrv`) | **migriran** | `lib/exam-secrets/subjects/hrv.js`, iz izvora na poslužitelju | isti izvor: `app/discere/hrvatski/simulator/data/` |
-| matematika (`mat`) | nije migriran | `content/simulator/mat/exams/*.mjs` (uz `qImages`) | — |
+| matematika (`mat`) | **migriran** (26. 12. 2026.) | `lib/exam-secrets/subjects/mat.js` iz `content/simulator/mat/exams/*.mjs` | isti modul, samo na poslužitelju |
 | sociologija (`soc`) | **migriran** (Faza 2) | `content/soc/exams/<examKey>.json` | `lib/data/soc/secrets/<examKey>.json` |
 
 #### Sociologija — što se točno promijenilo
@@ -322,6 +321,29 @@ HTML-om i nad redoslijedom `socFeatureGate` → `withAllExams`) i
 `public/sim/vendor/` + inline skripta u happy-dom prozoru) i odigra cijeli put free i
 plaćenog korisnika, nastavak iz nacrta, auto-predaju po isteku roka i standalone slučaj.
 U tom testu je `window.fetch` mina, pa bi svaki mrežni poziv iz enginea srušio test.
+
+#### Matematika — što se točno promijenilo
+
+Izvor ostaju `content/simulator/mat/exams/<key>.mjs`. Uvozi ih samo adapter
+`lib/exam-secrets/subjects/mat.js`, dinamički, i razdvaja na javna pitanja i tajni dio. Preglednik
+statički uvozi samo `index.json` (katalog) i `summary.json` (oznaka, tema, tip, bodovi, slika).
+
+- **Slike.** Adapter React slike iscrtava u SVG tekst: `figure` je slika zadatka, `sol.svg` slika
+  rješenja. Prikazuje ih `StaticFigure`; CSS varijable teme rade kao i prije. `SOLUTION_FIGURES`
+  nabraja slike koje izvor vodi uz zadatak, a prikazuju rješenje.
+- **Ocjena.** `scoreMatExam` u `lib/mat-grading.ts` računa rezultat na poslužitelju, a u
+  pregledniku samo za uvezene ispite i vježbe složene iz otvorenih zadataka. Kratki odgovori (`sa`)
+  i dokazi ne ulaze u ocjenu, kao ni prije. Simbolička usporedba (nerdamer) radi samo u pregledniku.
+- **Oznake zadataka** na rutama su tekst. `core/official.ts` ih vraća u izvorni oblik iz sažetka,
+  pa spremljene oznake, greške i nastavak ispita rade i dalje.
+- **Pohrana u engineu.** Ispitni način drži pitanja u zasebnom spremištu. `EXAMS[key].qs` puni se tek
+  kad ruta pošalje sva rješenja (`keys: "full"`), pa vježbe iz više ispita vide samo predane ispite.
+- **Predaja.** `attemptId` i odgovori ostaju u `mat_resume` dok ne stigne rezultat.
+- **Nacrt pripada računu.** `mat_resume` nosi oznaku korisnika. Nacrt drugog računa se ne nudi, a
+  nacrt bez oznake nikad se ne predaje sam: nakon isteka vremena učenik bira predaju ili odbacivanje.
+  Trajno odbijena predaja (4xx osim 401 i 429) može se odbaciti.
+
+Testovi: `__tests__/mat-simulator/exam-payload.test.js` (svih 70 ispita) i `official-flow.test.jsx`.
 
 #### Engleski — što se točno promijenilo
 

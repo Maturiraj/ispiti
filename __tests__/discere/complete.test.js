@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { countUnanswered, isAnswered } from '@/lib/exam-secrets/complete'
+import { matAdapter } from '@/lib/exam-secrets/subjects/mat'
+import matIndex from '@/content/simulator/mat/index.json'
 import { hrvAdapter } from '@/lib/exam-secrets/subjects/hrv'
 import { EXAMS } from '@/app/discere/hrvatski/simulator/hrvatskiSimulatorData'
 
@@ -28,6 +30,20 @@ it.each(['eng', 'soc'])('%s: ponuđeni odgovori svih ispita su potpuni', subject
     expect(auto.length).toBeGreaterThan(0)
     expect(countUnanswered(qs, scores, answers), file).toBe(0)
     expect(countUnanswered(qs, scores, {}), file).toBe(auto.length)
+  }
+})
+
+it('mat: slovo i upisan broj ili izraz svih ispita su potpuni odgovori', async () => {
+  for (const { key } of matIndex.exams) {
+    const { qs } = await matAdapter.loadPublic(key)
+    const { scores } = matAdapter.score(qs, await matAdapter.loadSecrets(key), {})
+    const auto = qs.filter(q => typeof scores[q.id] === 'boolean')
+    expect(auto.length, key).toBeGreaterThan(0)
+    expect(countUnanswered(qs, scores, {}), key).toBe(auto.length)
+    for (const pick of [q => q.opts ? 'A' : '3,5', q => q.opts ? 'D' : '√2/2 cm']) {
+      const answers = Object.fromEntries(auto.map(q => [q.id, pick(q)]))
+      expect(countUnanswered(qs, scores, answers), key).toBe(0)
+    }
   }
 })
 

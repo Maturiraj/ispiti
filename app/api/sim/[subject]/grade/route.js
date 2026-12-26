@@ -633,12 +633,12 @@ export async function POST(request, { params } = {}) {
   }
 
   function attachReview(result, secrets, ids = questionIds) {
-    result.officialAnswers = officialAnswers(result.scores, secrets)
+    result.officialAnswers = officialAnswers(result.scores, secrets, adapter)
     if (!paid || !OFFICIAL_SUBJECTS.includes(subject)) return
     const allowed = adapter.allowedExamKeys(tier)
     if (allowed && !new Set(allowed).has(examKey)) return
     result.details = Object.fromEntries(ids.map(id => [id, Object.fromEntries(
-      Object.entries(secrets[id] ?? {}).filter(([field]) => ['sol','exp','why','steps','distraktori'].includes(field))
+      Object.entries(secrets[id] ?? {}).filter(([field]) => ['sol','exp','why','steps','distraktori','warn'].includes(field))
     )]))
   }
 

@@ -4,10 +4,11 @@
    Korijenska komponenta enginea: navigacija medu ekranima, teme i postavke,
    ucitavanje ispita i upis rezultata u korisnicki napredak. */
 import React from 'react';
-import { DS, SUBJECT, TOPIC_LABELS } from '../core/state';
-import { EXAMS, __onExamsChanged, isExamLoaded, isExamOnlyLoaded, examOnlyExam, allExamsLoaded, loadExam, loadExams, loadAllExams } from '../core/exams';
+import { DS, readDraft, IS_PAID, SUBJECT, TOPIC_LABELS, askUpgrade, standardCta } from '../core/state';
+import { EXAMS, __onExamsChanged, hasPracticeExams, isExamLocked, practiceExam, isExamOnlyLoaded, examOnlyExam, allExamsLoaded, loadExam, loadExams, loadAllExams } from '../core/exams';
 import { getLevel, LEVEL_NAMES, fireConfetti } from '../core/ui';
 import { chk } from '../core/grading';
+import { withoutResult } from '../core/official';
 import { calcXpGain, updateStreak } from '../core/progress';
 import { FormulaSheet } from '../tools/formulas';
 import { DDayModal, DisclaimerModal, OnboardingModal, XpFloater } from '../tools/modals';
@@ -57,30 +58,35 @@ function App(){
   // forExamMode: ulaz u ispitni mod (ili njegov izbornik) smije otvoriti i zakljucan ispit —
   // tada pitanja zavrsavaju u side-storeu (__EXAM_ONLY), pa je i provjera ucitanosti druga.
   function withExam(k,fn,forExamMode){
-    const ready=kk=>isExamLoaded(kk)||(forExamMode&&isExamOnlyLoaded(kk));
+    const ready=kk=>forExamMode?(isExamOnlyLoaded(kk)||!!(EXAMS[kk]&&EXAMS[kk].custom)):!!practiceExam(kk);
     if(!k||ready(k)) return fn();
     setExamLoad({pct:0});setExamErr(null);
     loadExam(k,false,forExamMode).then(()=>{
       setExamLoad(null);
       if(!ready(k)) throw new Error("Ispit nije ucitan.");
       fn();
-    }).catch(()=>{
+    }).catch(err=>{
       setExamLoad(null);
-      setExamErr({msg:"Ne mogu učitati zadatke ovog ispita. Provjeri internetsku vezu.",retry:()=>withExam(k,fn,forExamMode)});
+      setExamErr({msg:err&&err.userMessage||"Ne mogu učitati zadatke ovog ispita. Provjeri internetsku vezu.",retry:()=>withExam(k,fn,forExamMode)});
     });
   }
+  // Vjezbe slozene iz vise ispita koriste samo ispite s otvorenim rjesenjima.
   function withAllExams(fn){
+    if(!hasPracticeExams()){ setNoExams(true); return; }
     if(allExamsLoaded()) return fn();
     setExamLoad({pct:0});setExamErr(null);
     loadAllExams(p=>setExamLoad({pct:p})).then((r)=>{
       setExamLoad(null);
       if(r&&r.total&&r.failed>=r.total) throw new Error("Nijedan ispit nije ucitan.");
+      // Kad popis predanih ispita nije bio poznat, tek dohvat pokaze da nijedan nije otvoren.
+      if(!hasPracticeExams()){ setNoExams(true); return; }
       fn();
     }).catch(()=>{
       setExamLoad(null);
       setExamErr({msg:"Ne mogu učitati zadatke. Provjeri internetsku vezu.",retry:()=>withAllExams(fn)});
     });
   }
+  const[noExams,setNoExams]=useState(false);
   function goAll(sc){ withAllExams(()=>{setScreen(sc);window.scrollTo(0,0);}); }
   // Trening dana trazi samo ispite iz kojih je izabrao pitanja (keys); bez popisa (null)
   // pada natrag na sve. Isti overlay i ista poruka o gresci kao withAllExams.
@@ -90,6 +96,8 @@ function App(){
     loadExams(keys,p=>setExamLoad({pct:p})).then((r)=>{
       setExamLoad(null);
       if(r&&r.total&&r.failed>=r.total) throw new Error("Nijedan ispit nije ucitan.");
+      // Kad popis predanih ispita nije bio poznat, tek dohvat pokaze da nijedan nije otvoren.
+      if(!hasPracticeExams()){ setNoExams(true); return; }
       fn();
     }).catch(()=>{
       setExamLoad(null);
@@ -116,10 +124,10 @@ function App(){
   const[badgeToast,setBadgeToast]=useState(null);
   function goPatchResult(patch){updateUserData(p=>{const h=[...(p.history||[])];if(!h.length)return p;h[h.length-1]={...h[h.length-1],...patch};return{...p,history:h};});}
   const pendingResumeRef=React.useRef(null);
-  const resumeInfo=(()=>{try{const r=JSON.parse(DS.get("mat_resume")||"null");
-    return r&&r.key&&EXAMS[r.key]&&Object.keys(r.answers||{}).length>0&&(Date.now()-(r.ts||0)<48*3600*1000)?r:null;}catch(e){return null;}})();
+  const resumeInfo=(()=>{try{const r=readDraft(DS.get("mat_resume"));
+    return r&&EXAMS[r.key]&&Object.keys(r.answers||{}).length>0&&(Date.now()-(r.ts||0)<48*3600*1000)?r:null;}catch(e){return null;}})();
   function goResume(){if(!resumeInfo)return;withExam(resumeInfo.key,()=>{pendingResumeRef.current=resumeInfo;setExamKey(resumeInfo.key);
-    setScreen(resumeInfo.examMode?"exammode":resumeInfo.timedPractice?"practice_timed":resumeInfo.practice?"practice":"exam");window.scrollTo(0,0);},!!resumeInfo.examMode);}
+    setScreen(resumeInfo.examMode?"exammode":resumeInfo.timedPractice?"practice_timed":resumeInfo.practice?"practice":"exammode");window.scrollTo(0,0);},!resumeInfo.practice&&!resumeInfo.timedPractice);}
   function discardResume(){try{DS.set("mat_resume","");}catch(e){}pendingResumeRef.current=null;_bumpResume(x=>x+1);}
 
   useEffect(()=>{
@@ -183,14 +191,14 @@ function App(){
   },[]);
 
   function goHome(){pendingResumeRef.current=null;navStackRef.current=[];_setScreen("home");window.scrollTo(0,0);}
-  function goExam(k){withExam(k,()=>{setExamKey(k);setScreen("exam");window.scrollTo(0,0);});}
   // ModeSelect cita exam.qs (broj zadataka, "Sto te ceka") — zato i ovaj ulaz mora biti gated.
   // Ulazi kao ispitni mod: s ove kartice se bira simulacija, koja je besplatna i na zakljucanom ispitu.
   function goModeSelect(k){withExam(k,()=>{setPendingExamKey(k);setScreen("modeselect");window.scrollTo(0,0);},true);}
   function goPractice(k){const kk=k||Object.keys(EXAMS)[0];withExam(kk,()=>{setExamKey(kk);setScreen("practice");window.scrollTo(0,0);});}
   function goPracticeTimer(k){const kk=k||pendingExamKey||Object.keys(EXAMS)[0];withExam(kk,()=>{setExamKey(kk);setScreen("practice_timed");window.scrollTo(0,0);});}
   function goExamMode(k){const kk=k||pendingExamKey||Object.keys(EXAMS)[0];withExam(kk,()=>{setExamKey(kk);setScreen("exammode");window.scrollTo(0,0);},true);}
-  function goStats(){goAll("stats");}
+  // Statistika radi iz povijesti; zadaci joj trebaju samo za ponavljanje.
+  function goStats(){if(hasPracticeExams())goAll("stats");else{setScreen("stats");window.scrollTo(0,0);}}
   function goAdaptive(){goAll("adaptive");}
   function goFormule(){setScreen("formule");window.scrollTo(0,0);}
   function goPDFReport(){setScreen("pdf_report");window.scrollTo(0,0);}
@@ -247,11 +255,11 @@ function App(){
     setScreen("practice");
     window.scrollTo(0,0);
   }
-  function goFlashcards(){goAll("flashcards");}
+  function goFlashcards(){setScreen("flashcards");window.scrollTo(0,0);}
   function goDailyChallenge(){goAll("daily");}
 
   function goPracticeExamErrors(wrongQs,srcExam){
-    const virtualExam={key:"exam_errors_session",year:srcExam.year,season:srcExam.season,label:srcExam.label+"  -  Greške",qs:[...wrongQs].sort(()=>Math.random()-.5),duration:30*60};
+    const virtualExam={key:"exam_errors_session",year:srcExam.year,season:srcExam.season,label:srcExam.label+"  -  Greške",qs:wrongQs.map(q=>({...withoutResult(q),_examKey:q._examKey||srcExam.key})).sort(()=>Math.random()-.5),duration:30*60};
     setExamKey(virtualExam.key);window._virtualExam=virtualExam;setScreen("errors_session");window.scrollTo(0,0);
   }
   function goPracticeSimilar(topic,topicLabel){ withAllExams(()=>__goPracticeSimilar(topic,topicLabel)); }
@@ -317,7 +325,10 @@ function App(){
   }
 
   function onExamDone(result){
-    const xpGain=calcXpGain(result.pct,result.total);
+    // Ponovljena predaja sluzbenog ispita je vjezba: bez XP-a i bez povijesti.
+    // Ni besplatna vjezba prvih zadataka nije rjesen ispit.
+    if(result.repeated||result.preview) return;
+    const xpGain=Number.isFinite(result.xpGain)?result.xpGain:calcXpGain(result.pct,result.total);
     if(result.pct>=70)window._playSound?.("done");
     // Pokreni XP floater (čita trenutni userData.xp direktno)
     const _oldXp=userData?.xp||0;
@@ -329,7 +340,8 @@ function App(){
     updateUserData(prev=>{
       const updated=updateStreak(prev);
       const errorTracker={...(prev.errorTracker||{})};
-      const examQs=EXAMS[result.examKey]?.qs||[];
+      // Zakljucan ispit ne smije ostaviti tekst zadatka u pracenju gresaka.
+      const examQs=!EXAMS[result.examKey]||isExamLocked(result.examKey)?[]:(result.qs||[]);
       examQs.forEach(q=>{
         if(q.type==="proof"||q.type==="sa"||q.type==="pa") return;
         const ok=chk(q,result.answers?.[q.id]);
@@ -361,7 +373,8 @@ function App(){
         topic_breakdown:result.topic_breakdown||{},
         // 1.5: sim_progress treba odgovore i tagove grešaka, ne samo agregat.
         answers:result.answers||{},
-        errorTags:result.errorTags||{}
+        errorTags:result.errorTags||{},
+        ...(result.attemptId&&{attemptId:result.attemptId,serverSaved:result.serverSaved})
       }];
       const merged={...updated,xp:(prev.xp||0)+xpGain,history:newHistory,errorTracker,errorTagCounts:globalErrorTags,totalExams:(prev.totalExams||0)+1};
       return merged;
@@ -411,6 +424,15 @@ function App(){
         e("div",{style:{display:"flex",gap:8}},
           e("button",{onClick:function(){var r=examErr.retry;setExamErr(null);if(r)r();},style:{flex:1,background:"var(--blue)",color:"#fff",border:"none",fontFamily:"var(--fb)",fontSize:14,fontWeight:700,padding:"11px 14px",borderRadius:10,cursor:"pointer"}},"↻ Pokušaj ponovno"),
           e("button",{onClick:function(){setExamErr(null);},style:{background:"var(--s2)",color:"var(--text)",border:"1px solid var(--bdr)",fontFamily:"var(--fb)",fontSize:14,fontWeight:700,padding:"11px 14px",borderRadius:10,cursor:"pointer"}},"Odustani")))),
+    noExams&&e("div",{role:"dialog","aria-modal":"true","aria-label":"Vježba nije dostupna",style:{position:"fixed",inset:0,zIndex:321,background:"rgba(6,9,16,.72)",backdropFilter:"blur(3px)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}},
+      e("div",{style:{background:"var(--s1)",border:"1px solid var(--bdr)",borderRadius:"var(--rr)",padding:"22px 24px",maxWidth:340,width:"100%",textAlign:"center",boxShadow:"var(--shadow-lg)"}},
+        e("div",{style:{fontFamily:"var(--fh)",fontSize:18,color:"var(--text)",marginBottom:8}},IS_PAID?"Prvo predaj jedan ispit":"Dio Standard plana"),
+        e("div",{style:{fontSize:13,color:"var(--muted)",lineHeight:1.6,marginBottom:16}},IS_PAID
+          ?"Ova vježba koristi zadatke iz ispita koje si već predao/la u ispitnom načinu."
+          :"Ova vježba koristi zadatke s rješenjima iz ispita koje si predao/la. Ispiti s timerom i ocjenom ostaju besplatni."),
+        e("div",{style:{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap"}},
+          !IS_PAID&&e("button",{className:"btn btn-gold",onClick:()=>askUpgrade("mat-practice","standard")},standardCta()),
+          e("button",{className:"btn btn-g",onClick:()=>setNoExams(false)},"U redu")))),
     dDayOpen&&e(DDayModal,{razina:userRazina,history:(userData&&userData.history)||[],onStart:function(k){setDDayOpen(false);goExamMode(k);},onClose:function(){setDDayOpen(false);}}),
     e(XpFloater,{gains:xpGains}),
     badgeToast&&e("div",{style:{position:"fixed",bottom:20,left:20,zIndex:160,display:"flex",gap:10,alignItems:"center",
@@ -421,14 +443,13 @@ function App(){
       e("div",null,
         e("div",{style:{fontSize:10,fontWeight:800,letterSpacing:".1em",textTransform:"uppercase",color:"#8fb4f5"}},(badgeToast._lv&&badgeToast._lv>1)?("Nova razina \u00b7 "+(TIER_NAME[badgeToast._lv]||"")):"Novo postignu\u0107e"),
         e("div",{style:{fontSize:13.5,fontWeight:800}},badgeToast.name+(badgeToast._lv?" "+TIER_MEDAL[badgeToast._lv]:"")))),
-    screen==="home"&&e(Home,{onExam:goModeSelect,onPrepareExams:(keys,fn)=>withExams(keys,fn||(()=>{})),onPractice:goPractice,onStats:goStats,onAdaptive:goAdaptive,onFormule:goFormule,onErrors:goErrors,onBrowse:goBrowse,onFlashcards:goFlashcards,onDailyChallenge:goDailyChallenge,onBookmarks:goBookmarks,onFilter:goFilter,onMixed:goMixedTopics,onSRS:goSRS,onAIPractice:goAIPractice,onDDay:goDDay,onGuide:goGuide,onStartErrorSession:goErrorSession,razina:userRazina,onEditRazina:()=>setShowOnboarding(true),resume:resumeInfo,onResume:goResume,onDiscardResume:discardResume,onSetGoal:(m)=>updateUserData(p=>({...p,dailyGoalMin:m})),userData,toggles}),
+    screen==="home"&&e(Home,{onExam:goModeSelect,onPrepareExams:(keys,fn)=>withExams(keys,fn||(()=>{})),onNoExams:()=>setNoExams(true),onPractice:goPractice,onStats:goStats,onAdaptive:goAdaptive,onFormule:goFormule,onErrors:goErrors,onBrowse:goBrowse,onFlashcards:goFlashcards,onDailyChallenge:goDailyChallenge,onBookmarks:goBookmarks,onFilter:goFilter,onMixed:goMixedTopics,onSRS:goSRS,onAIPractice:goAIPractice,onDDay:goDDay,onGuide:goGuide,onStartErrorSession:goErrorSession,razina:userRazina,onEditRazina:()=>setShowOnboarding(true),resume:resumeInfo,onResume:goResume,onDiscardResume:discardResume,onSetGoal:(m)=>updateUserData(p=>({...p,dailyGoalMin:m})),userData,toggles}),
     screen==="modeselect"&&e(ModeSelect,{examKey:pendingExamKey,onExamMode:goExamMode,onPractice:goPractice,onPracticeTimer:goPracticeTimer,onVirtual:goVirtualExam,onBack:goBack}),
     screen==="adaptive"&&e(AdaptiveTrening,{userData,onExit:goBack,onHome:goHome,onStartErrorSession:goErrorSession}),
     screen==="formule"&&e(FormulaSheet,{onExit:goBack,onHome:goHome}),
-    screen==="exam"&&e(Sim,{exam:EXAMS[examKey],practice:false,examMode:false,timedPractice:false,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
     screen==="exammode"&&e(Sim,{exam:examOnlyExam(examKey)||EXAMS[examKey],practice:false,examMode:true,timedPractice:false,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
-    screen==="practice"&&e(Sim,{exam:EXAMS[examKey],practice:true,examMode:false,timedPractice:false,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
-    screen==="practice_timed"&&e(Sim,{exam:EXAMS[examKey],practice:true,examMode:false,timedPractice:true,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
+    screen==="practice"&&e(Sim,{exam:practiceExam(examKey),practice:true,examMode:false,timedPractice:false,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
+    screen==="practice_timed"&&e(Sim,{exam:practiceExam(examKey),practice:true,examMode:false,timedPractice:true,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
     screen==="errors_session"&&e(Sim,{exam:activeExam,practice:true,examMode:false,timedPractice:false,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
     screen==="similar_session"&&e(Sim,{exam:window._virtualExam||activeExam,practice:true,examMode:false,timedPractice:false,onExit:goBack,onHome:goHome,onDone:onExamDone,userData,onPracticeErrors:goPracticeExamErrors,onPracticeSimilar:goPracticeSimilar,onStats:goStats,onFilter:goFilter,resume:pendingResumeRef.current,onPatchResult:goPatchResult}),
     screen==="stats"&&e(StatsScreen,{userData,onBack:goBack,onPDFReport:goPDFReport,onStartErrorSession:goErrorSession}),

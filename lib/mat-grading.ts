@@ -795,4 +795,62 @@ export function isAnswerCorrect(
   return null;
 }
 
+/** Opisni zadaci: učenik ih procjenjuje sam, pa ne ulaze u ocjenu. */
+export const MANUAL_TYPES: ReadonlySet<string> = new Set(['proof', 'sa']);
+
+export function matGrade(pct: number): number {
+  return pct >= 85 ? 5 : pct >= 70 ? 4 : pct >= 55 ? 3 : pct >= 40 ? 2 : 1;
+}
+
+export function matXpGain(pct: number, total: number): number {
+  return Math.round(pct * 0.5 + total * 2 + (pct >= 70 ? 20 : 0));
+}
+
+type ScoredQuestion = MatQuestion & { id: string | number; topic?: string | null; points?: number | null };
+type TopicScore = { correct: number; total: number; points: number; earned: number };
+
+/**
+ * Rezultat cijelog ispita. Poziva ga poslužitelj za službene ispite, a preglednik
+ * za uvezene ispite i vježbe složene iz otključanih zadataka.
+ * Postotak je udio osvojenih bodova; zadatak bez automatske ocjene ima `null`.
+ */
+export function scoreMatExam(
+  qs: ScoredQuestion[],
+  answers: Record<string, unknown>,
+  check: (q: ScoredQuestion, answer: unknown) => boolean | null = (q, a) => isAnswerCorrect(q, a)
+) {
+  const scores: Record<string, boolean | null> = {};
+  const topicBreakdown: Record<string, TopicScore> = {};
+  let cor = 0;
+  let total = 0;
+  let points = 0;
+  let earned = 0;
+  for (const q of qs) {
+    const id = String(q.id);
+    if (MANUAL_TYPES.has(q.type ?? '')) {
+      scores[id] = null;
+      continue;
+    }
+    const ok = check(q, answers?.[id]);
+    const worth = q.points || 1;
+    const topic = (topicBreakdown[q.topic || 'ostalo'] ??= { correct: 0, total: 0, points: 0, earned: 0 });
+    scores[id] = ok;
+    total += 1;
+    points += worth;
+    topic.total += 1;
+    topic.points += worth;
+    if (ok === true) {
+      cor += 1;
+      earned += worth;
+      topic.correct += 1;
+      topic.earned += worth;
+    }
+  }
+  const pct = Math.round((earned / points) * 100) || 0;
+  return {
+    scores, cor, total, pct, grade: matGrade(pct), bodovi: { earned, total: points },
+    xpGain: matXpGain(pct, total), topicBreakdown,
+  };
+}
+
 export default { isAnswerCorrect, normalizeAnswer, numEquals, answersEquivalent };
