@@ -265,6 +265,22 @@ Ključ u toj datoteci nikad nije zatečeno stanje nego kvar generatora (grupa A6
 Implementacija: `scanPublicExamPayloads` u `scripts/security/exam-secret-scan.mjs`; CLI i
 `runScan` pada na svaki pogodak.
 
+#### Odobrena iznimka za nastavne kvizove iz Povijesti, Fizike i Psihologije
+
+Kvizovi u skriptama odmah pokazuju odgovor i obrazloženje. Preglednik zato dobiva
+rješenja nastavnih vježbi. Odobrenje obuhvaća samo 21 pojedinačno navedenu datoteku
+u popisu `exam-secret-baseline.json`. Brojevi vrijede za ove verzije skripti.
+
+| Predmet | Moduli u `app/skripte/data/` | Verzija | Datoteke | Pogodci |
+| --- | --- | --- | ---: | ---: |
+| Povijest | `pov/modules/` 01–05 | c72e75f | 5 | 313 |
+| Fizika | `fiz/modules/` 01–06 | 0b0988c | 6 | 317 |
+| Psihologija | `psi/modules/` 01–10 | 0b24574 | 10 | 235 |
+
+Za svaku datoteku vrijedi njezin zaseban prag. Ukupno je odobreno 865 pogodaka.
+Popis ključeva, prethodni pragovi na glavnoj grani i provjere ispita i simulatora
+ostaju nepromijenjeni. Svako dodatno povećanje zahtijeva novo odobrenje.
+
 ### 7. Regeneracijski lanci
 
 Ako predmet ima regeneracijski lanac (`colocate-svg.mjs`, `build-engine.mjs`, sociološki
