@@ -56,10 +56,13 @@ describe('podaci po roku', () => {
       const names = [...rok.blocks.flatMap(({ id }) => [`${id}.minutes`, `${id}.points`]), 'granice']
       if (names.some(name => isConfirmed(key, name))) expect(rok.izvor?.length, key).toBeGreaterThan(0)
       for (const url of rok.izvor ?? []) expect(url).toMatch(/^https:\/\/www\.ncvvo\.hr\//)
-      expect(isConfirmed(key, 'test.minutes'), key).toBe(true)
+      for (const { id } of rok.blocks) {
+        expect(isConfirmed(key, `${id}.minutes`), key).toBe(true)
+        expect(rok.stranice[id], key).toBeGreaterThan(0)
+      }
     }
     expect(minutesText('2024_ljeto', 'test')).toBe('100 min')
-    expect(minutesText('2024_ljeto', 'esej')).toBe('okvirno 160 min')
+    expect(minutesText('2024_ljeto', 'esej')).toBe('160 min')
     expect(wordsText('2024_ljeto', 'esej')).toMatch(/^okvirno 440–\d+ riječi$/)
     expect(isConfirmed('custom_session', 'granice')).toBe(false)
   })

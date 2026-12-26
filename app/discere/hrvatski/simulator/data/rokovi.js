@@ -9,12 +9,13 @@ import rokovi from './rokovi.json' with { type: 'json' };
  * Struktura roka, ili null za vježbu složenu od više ispita. Težina cjeline je njezin udio
  * u ukupnim bodovima ispita.
  *
- * `izvor` su poveznice na pakete NCVVO-a iz kojih su podaci očitani
+ * `izvor` su poveznice na pakete NCVVO-a iz kojih su podaci očitani, a `stranice` mjesto trajanja
  * (scripts/qa/hrv-rokovi-iz-knjizica.py).
  *
  * @returns {{blocks: Array<{id: string, label: string, sections: string[], minutes: number,
  *   points: number, weight: number, minWords?: number, maxWords?: number}>,
- *   granice: number[], nepotvrdeno: string[], izvor?: string[]}|null}
+ *   granice: number[], nepotvrdeno: string[], izvor?: string[],
+ *   stranice?: Record<string, number>}|null}
  */
 export function structureFor(examKey) {
   if (!Object.hasOwn(rokovi, examKey ?? '')) return null;

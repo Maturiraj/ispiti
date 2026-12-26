@@ -4,8 +4,8 @@
 
 Popis paketa je Maturiraj/podaci, rokovi/HRV.csv. Potreban je `pdftotext`.
 U data/rokovi.json upisuje samo ono što knjižica izričito navodi i to briše s popisa
-`nepotvrdeno`; `izvor` čuva poveznice paketa. Rok bez jednoznačnog podatka ostaje nepotvrđen.
-Trajanje eseja od 2016. namjerno se samo ispisuje: čeka drugu provjeru.
+`nepotvrdeno`; `izvor` čuva poveznice paketa, a `stranice` stranicu PDF-a na kojoj piše trajanje.
+Rok bez jednoznačnog podatka ostaje nepotvrđen.
 """
 import csv, json, os, re, subprocess, sys, zipfile
 from collections import defaultdict
@@ -24,7 +24,7 @@ def rok_key(row):
 
 
 def read(row, folder):
-    """Vraća (rok, poveznica, [(cjelina, polje, vrijednost)])."""
+    """Vraća (rok, poveznica, [(cjelina, polje, vrijednost, stranica)])."""
     file = folder / f'{row[6]}.zip'
     if not file.exists():
         subprocess.run(['curl', '-sSL', '-m', '90', '--fail', '-o', file, row[8]], check=True)
@@ -35,17 +35,17 @@ def read(row, folder):
                 continue
             text = subprocess.run(['pdftotext', '-layout', '-', '-'], input=package.read(name),
                                   capture_output=True).stdout.decode('utf8', 'replace')
-            for page in text.split('\f'):
+            for number, page in enumerate(text.split('\f'), 1):
                 flat = re.sub(r'\s+', ' ', page)
                 match = MINUTES.search(flat)
                 if not match:
                     continue
                 part = 'esej' if re.search(r'školsk\w+ esej', flat[:900], re.I) else 'sazetak' if re.search(r'sažet', flat[:900], re.I) else 'test'
-                found.append((part, 'minutes', int(match[1])))
+                found.append((part, 'minutes', int(match[1]), number))
                 # Knjižice od 2023. uz svaki zadatak navode „(1 bod)”.
                 points = len(re.findall(r'\(1 bod\)', text))
                 if part == 'test' and points:
-                    found.append((part, 'points', points))
+                    found.append((part, 'points', points, None))
                 break
     return rok_key(row), row[8], found
 
@@ -57,12 +57,14 @@ def main():
     with open(packages, encoding='utf-8-sig') as source:
         rows = [row for row in csv.reader(source) if len(row) > 8 and row[4] == 'ZIP' and row[2] in SEASON]
     rows = [row for row in rows if rok_key(row) in data]
-    values, sources = defaultdict(set), defaultdict(set)
+    values, sources, pages = defaultdict(set), defaultdict(set), defaultdict(dict)
     with ThreadPoolExecutor(6) as pool:
         for key, url, found in pool.map(lambda row: read(row, folder), rows):
-            for part, field, value in found:
+            for part, field, value, page in found:
                 values[key, part, field].add(value)
                 sources[key].add(url)
+                if page:
+                    pages[key][part] = page
     changed = 0
     for key, rok in data.items():
         for block in rok['blocks']:
@@ -73,15 +75,12 @@ def main():
                         print(f'{key} {name}: {sorted(found) or "nije navedeno"}')
                     continue
                 value = next(iter(found))
-                if name == 'esej.minutes' and int(key[:4]) >= 2016:
-                    if value != block[field]:
-                        print(f'{key} {name}: knjižica {value}, zapis {block[field]}')
-                    continue
                 changed += value != block[field]
                 block[field] = value
                 rok['nepotvrdeno'] = [item for item in rok['nepotvrdeno'] if item != name]
         if sources[key]:
             rok['izvor'] = sorted(sources[key])
+            rok['stranice'] = {block['id']: pages[key][block['id']] for block in rok['blocks'] if block['id'] in pages[key]}
     print(f'Promijenjenih vrijednosti: {changed}')
     if '--zapisi' in sys.argv:
         lines = (f' {json.dumps(key)}: {json.dumps(rok, ensure_ascii=False, separators=(",", ":"))}' for key, rok in data.items())
